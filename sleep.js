@@ -5,6 +5,7 @@
 const SLEEP_DEFAULTS = {
   source: "ham", easy: true, wpm: 18, fw: 10, pitch: 550, vol: 60, echo: false, drift: true, show: true,
   primer: 5, wave: "theta", beatsUnder: true, beatVol: 35, amb: "ocean", ambVol: 35, timer: 30, custom: "", zoom: 0, bright: false,
+  sync: 0.6, // seconds the letter on screen runs ahead of the play position (headphones and the car play late)
 };
 // A settings link is used once: opening the same bookmark again must not undo newer choices
 let fromLink = null;
@@ -291,7 +292,9 @@ const Sleep = {
   markNow() {
     const c = this.clip, el = Sound.slEl;
     if (!c || !el || el.dataset.url !== c.url) return -1;
-    const t = el.ended ? Infinity : el.currentTime - c.lead;
+    // sync: Bluetooth and CarPlay play the sound later than the phone reports, so the letter is
+    // shown that much earlier (set with − and + on the night screen)
+    const t = el.ended ? Infinity : el.currentTime - c.lead + (+S.sleep.sync || 0);
     let k = -1;
     for (let i = 0; i < c.marks.length; i++) if (c.marks[i].t <= t) k = i; else break;
     return k;
@@ -436,6 +439,14 @@ const Sleep = {
   sizeBtn("#nSmaller", -1); sizeBtn("#nBigger", 1);
   $("#nBright").addEventListener("click", (e) => { e.stopPropagation(); S.sleep.bright = !S.sleep.bright; applyLook(); save(); fx("tick"); });
   applyLook();
+  // text sync: letters earlier or later, in 0.1 s steps, remembered
+  const showSync = () => { $("#nSyncVal").textContent = S.sleep.sync >= 0 ? `letters ${S.sleep.sync.toFixed(1)} s ahead` : `letters ${(-S.sleep.sync).toFixed(1)} s behind`; };
+  const syncBtn = (id, d) => $(id).addEventListener("click", (e) => {
+    e.stopPropagation(); S.sleep.sync = Math.round(Math.max(-1, Math.min(3, (+S.sleep.sync || 0) + d)) * 10) / 10;
+    showSync(); save(); fx("tick"); render();
+  });
+  syncBtn("#nLater", -0.1); syncBtn("#nEarlier", 0.1);
+  showSync();
   let lastK = -2, shown = "";
   const render = (force = true) => {
     if (force) shown = "";

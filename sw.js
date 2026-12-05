@@ -1,6 +1,6 @@
 // Dit Dah Dojo service worker: works fully offline once opened.
-const CACHE = "ditdahdojo-1.13.2";
-const FILES = ["./", "index.html", "style.css?v=1.13.2", "morse.js?v=1.13.2", "dsp.js?v=1.13.2", "decoder.js?v=1.13.2", "lingo.js?v=1.13.2", "app.js?v=1.13.2", "viz.js?v=1.13.2", "sleep.js?v=1.13.2", "manifest.webmanifest",
+const CACHE = "ditdahdojo-1.13.3";
+const FILES = ["./", "index.html", "style.css?v=1.13.3", "morse.js?v=1.13.3", "dsp.js?v=1.13.3", "decoder.js?v=1.13.3", "lingo.js?v=1.13.3", "app.js?v=1.13.3", "viz.js?v=1.13.3", "sleep.js?v=1.13.3", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "icons/logo-96.png"];
 
 self.addEventListener("install", (e) => {
