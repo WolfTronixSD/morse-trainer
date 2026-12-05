@@ -27,52 +27,150 @@ const pretty = (tok) => (tok.startsWith("<") ? `<span class="pro">${tok.slice(1,
 function escapeHtml(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 
 /* ---------- sound engine ---------- */
+// CarPlay (v1.13.0), same fix as WRadio v2.73: a live WebKit AudioContext next to the sound makes
+// wireless CarPlay stutter and drop out, even while it is only suspended (Apple developer forum
+// thread 828298). So Morse and the little effects are now worked out ahead of time into a WAV
+// clip and played by plain <audio> elements, with no Web Audio running at all. The realtime
+// context is only opened for things that need it right away (straight key and paddles, the mic,
+// Sleep mode) and is closed, not suspended, as soon as they stop.
+const WAV_RATE = 22050; // plenty for tones up to 1.3 kHz; keeps long QSO clips small
+
+function wavUrl(x, rate = WAV_RATE) {
+  const n = x.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, n * 2, true);
+  const pcm = new Int16Array(buf, 44); // little-endian, like every phone and computer
+  for (let i = 0; i < n; i++) pcm[i] = Math.max(-1, Math.min(1, x[i])) * 32767;
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+
+// Loudness: up to 2x. A soft limiter rounds off the peaks so a boosted tone gets louder and
+// fuller (great on the tiny iPhone speaker) instead of crackling.
+const LIM_KNEE = 0.7;
+function limit(s) {
+  const a = Math.min(4, Math.abs(s));
+  return Math.sign(s) * (a < LIM_KNEE ? a : LIM_KNEE + (1 - LIM_KNEE) * Math.tanh((a - LIM_KNEE) / (1 - LIM_KNEE))) * 0.98;
+}
+
+// Small radix-2 FFT for the analyser stand-in (in place, re/im arrays)
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const a = i + k, b = a + len / 2, tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
+}
+
+// Looks like an AnalyserNode to the signal display, but reads the clip at the element's play position
+function clipAnalyser(x, rate, pos) {
+  const N = 2048, win = new Float32Array(N), re = new Float32Array(N), im = new Float32Array(N), smooth = new Float32Array(N / 2);
+  for (let i = 0; i < N; i++) win[i] = 0.42 - 0.5 * Math.cos((2 * Math.PI * i) / N) + 0.08 * Math.cos((4 * Math.PI * i) / N);
+  const at = () => Math.round(pos() * rate);
+  return {
+    fftSize: N, frequencyBinCount: N / 2, smoothingTimeConstant: 0.8, context: { sampleRate: rate },
+    getFloatTimeDomainData(out) { const i0 = at() - out.length; for (let i = 0; i < out.length; i++) out[i] = x[i0 + i] || 0; },
+    getByteFrequencyData(out) {
+      const i0 = at() - N, k = this.smoothingTimeConstant;
+      for (let i = 0; i < N; i++) { re[i] = (x[i0 + i] || 0) * win[i]; im[i] = 0; }
+      fft(re, im);
+      for (let i = 0; i < out.length; i++) {
+        smooth[i] = k * smooth[i] + (1 - k) * (Math.hypot(re[i], im[i]) / N);
+        const db = 20 * Math.log10(smooth[i] + 1e-12);
+        out[i] = Math.max(0, Math.min(255, ((db + 100) / 70) * 255));
+      }
+    },
+  };
+}
+
 const Sound = {
-  ctx: null, master: null, analyser: null, noiseGain: null, current: null,
+  ctx: null, master: null, an: null, current: null, keyOsc: null,
   toneBus: null, toneOn: false, // toneOn: is a Morse tone sounding right now (drives the lamp, tape and flash)
+  el: null, fxEl: null, primed: false, closeT: 0,
   opts: { wpm: 20, fw: 20, tone: 600, vol: 1, qrn: 0, qsb: false },
 
-  unlock() {
-    if (!this.ctx) {
+  // the signal display reads this: the clip while one plays, else the live context (key)
+  get analyser() { return (this.current && this.current.an) || this.an; },
+
+  makeEl() {
+    const a = document.createElement("audio");
+    a.setAttribute("playsinline", ""); a.preload = "auto";
+    return a;
+  },
+
+  // Called on the first tap: iPhone only lets an <audio> element play later without a tap
+  // once it has played during one, so both players play a moment of silence now.
+  prime() {
+    if (!this.el) {
       try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+      this.el = this.makeEl(); this.fxEl = this.makeEl();
+    }
+    if (this.primed) return;
+    this.primed = true;
+    const url = wavUrl(new Float32Array(2205));
+    for (const a of [this.el, this.fxEl]) {
+      if (this.current) continue; // a clip is already playing on it
+      a.src = url;
+      a.play().catch(() => { this.primed = false; });
+    }
+  },
+
+  // The realtime context, only for the key, the mic and Sleep mode. Closed again by idleClose().
+  unlock() {
+    clearTimeout(this.closeT);
+    this.prime();
+    if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AC();
-      this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 2048;
+      this.an = this.ctx.createAnalyser();
+      this.an.fftSize = 2048;
       this.master = this.ctx.createGain();
-      // Loudness: master can go up to 2x. A soft limiter rounds off the peaks so
-      // a boosted tone gets louder and fuller (great on the tiny iPhone speaker)
-      // instead of crackling.
       const pre = this.ctx.createGain(); pre.gain.value = 1 / 4;
-      const lim = this.ctx.createWaveShaper(), n = 4096, curve = new Float32Array(n), knee = 0.7;
-      for (let i = 0; i < n; i++) {
-        const x = ((i / (n - 1)) * 2 - 1) * 4, a = Math.abs(x);
-        curve[i] = Math.sign(x) * (a < knee ? a : knee + (1 - knee) * Math.tanh((a - knee) / (1 - knee))) * 0.98;
-      }
+      const lim = this.ctx.createWaveShaper(), n = 4096, curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) curve[i] = limit(((i / (n - 1)) * 2 - 1) * 4);
       lim.curve = curve; lim.oversample = "4x";
-      this.master.connect(pre).connect(lim).connect(this.analyser);
-      this.analyser.connect(this.ctx.destination);
+      this.master.connect(pre).connect(lim).connect(this.an);
+      this.an.connect(this.ctx.destination);
       // Morse tones go through their own bus so "light only" can mute them
       this.toneBus = this.ctx.createGain();
       this.toneBus.connect(this.master);
-      // band noise: white noise through a bandpass, always running, level from settings
-      const len = this.ctx.sampleRate * 2, buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-      const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-      const bp = this.ctx.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 0.8; bp.frequency.value = 700;
-      this.noiseGain = this.ctx.createGain(); this.noiseGain.gain.value = 0;
-      src.connect(bp).connect(this.noiseGain).connect(this.master); src.start();
-      // iOS: a silent <audio> element keeps Web Audio playing with the ringer switch on silent
+      // iOS 16: a silent <audio> element keeps Web Audio playing with the ringer switch on silent
       try {
-        const a = document.createElement("audio");
-        a.src = "data:audio/wav;base64,UklGRsQPAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YaAPAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA"; this.silent = a; // 0.5 s of real silence
-        a.loop = true; a.setAttribute("playsinline", ""); a.play().catch(() => {});
+        if (!this.silent) { this.silent = this.makeEl(); this.silent.src = wavUrl(new Float32Array(WAV_RATE / 2)); this.silent.loop = true; }
+        this.silent.play().catch(() => {});
       } catch {}
     }
     if (this.ctx.state !== "running") this.ctx.resume();
     this.master.gain.value = this.opts.vol;
     this.toneBus.gain.value = this.opts.mute ? 0 : 1;
     return this.ctx;
+  },
+
+  // Close the realtime context when nothing live needs it, so none exists next to CarPlay.
+  // A closed context can't be reused; unlock() makes a fresh one on the next key press.
+  idleClose(ms = 0) {
+    clearTimeout(this.closeT);
+    if (!this.ctx) return;
+    if (ms) { this.closeT = setTimeout(() => this.idleClose(), ms); return; }
+    const sleepOn = typeof Sleep !== "undefined" && Sleep.on;
+    const micOn = typeof MicDecoder !== "undefined" && MicDecoder.ctx === this.ctx && MicDecoder.stream;
+    if (this.keyOsc || sleepOn || micOn) return;
+    try { this.ctx.close().catch(() => {}); } catch {}
+    try { this.silent && this.silent.pause(); } catch {}
+    this.ctx = this.master = this.an = this.toneBus = null;
   },
 
   timing(wpm = this.opts.wpm, fw = this.opts.fw) {
@@ -106,47 +204,66 @@ const Sound = {
     return { toks, tones, marks, total: t };
   },
 
+  // Morse clip: tone with 5 ms edges, optional fading (QSB) and band noise (QRN), then volume and limiter
+  render(p, lead) {
+    const o = this.opts, R = WAV_RATE, n = Math.ceil((lead + p.total + 0.15) * R), x = new Float32Array(n);
+    const rise = 0.005, w = (2 * Math.PI * o.tone) / R;
+    const qsb = o.qsb && p.total > 1, ph = Math.random() * 6, qw = ((0.15 + Math.random() * 0.2) * 2 * Math.PI) / R;
+    if (!o.mute) for (const s of p.tones) {
+      const a = Math.round((lead + s.t) * R), b = Math.round((lead + s.t + s.d) * R), r = rise * R;
+      // fading (QSB) only touches the tone, like the old gain node did
+      const fade = qsb ? 0.55 + 0.45 * Math.sin(ph + (a - lead * R) * qw) : 1;
+      for (let i = a; i < b && i < n; i++) x[i] = Math.sin(w * i) * Math.min(1, (i - a) / r, (b - i) / r) * fade;
+    }
+    if (o.qrn > 0) { // white noise through a 700 Hz bandpass (Q 0.8), fading in like before
+      const w0 = (2 * Math.PI * 700) / R, al = Math.sin(w0) / (2 * 0.8), a0 = 1 + al;
+      const b0 = al / a0, b2 = -al / a0, a1 = (-2 * Math.cos(w0)) / a0, a2 = (1 - al) / a0;
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      for (let i = 0; i < n; i++) {
+        const v = Math.random() * 2 - 1, y = b0 * v + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = v; y2 = y1; y1 = y;
+        x[i] += y * o.qrn * 0.9 * (1 - Math.exp(-i / (0.1 * R))) * Math.min(1, (n - i) / (0.1 * R));
+      }
+    }
+    for (let i = 0; i < n; i++) if (x[i]) x[i] = limit(x[i] * o.vol);
+    return x;
+  },
+
   play(text, { wpm, fw, onChar, onEnd, onTone, onCancel } = {}) {
     this.stop();
-    const ctx = this.unlock();
-    const o = this.opts;
+    this.prime();
+    this.idleClose(); // no live context next to the clip
+    const o = this.opts, lead = 0.05;
     const p = this.plan(text, wpm || o.wpm, fw || Math.min(o.fw, wpm || o.wpm));
-    const t0 = ctx.currentTime + 0.12;
-    const osc = ctx.createOscillator(); osc.frequency.value = o.tone; osc.type = "sine";
-    const env = ctx.createGain(); env.gain.value = 0;
-    const qsb = ctx.createGain(); qsb.gain.value = 1;
-    osc.connect(env).connect(qsb).connect(this.toneBus);
-    const rise = 0.005;
-    for (const s of p.tones) {
-      const a = t0 + s.t, b = a + s.d;
-      env.gain.setValueAtTime(0, a);
-      env.gain.linearRampToValueAtTime(1, a + rise);
-      env.gain.setValueAtTime(1, b - rise);
-      env.gain.linearRampToValueAtTime(0, b);
-    }
-    if (o.qsb && p.total > 1) {
-      const n = 200, curve = new Float32Array(n), ph = Math.random() * 6, rate = 0.15 + Math.random() * 0.2;
-      for (let i = 0; i < n; i++) { const tt = (i / n) * p.total; curve[i] = 0.55 + 0.45 * Math.sin(ph + tt * rate * 2 * Math.PI); }
-      qsb.gain.setValueCurveAtTime(curve, t0, p.total);
-    }
-    this.noiseGain.gain.setTargetAtTime(o.qrn * 0.9, ctx.currentTime, 0.1);
-    osc.start(t0); osc.stop(t0 + p.total + 0.1);
-    osc.onended = () => { try { osc.disconnect(); env.disconnect(); qsb.disconnect(); } catch {} };
-    const job = { osc, p, t0, alive: true, onCancel };
+    const x = this.render(p, lead), el = this.el;
+    const job = { p, alive: true, onCancel, onTone, url: wavUrl(x) };
+    job.an = clipAnalyser(x, WAV_RATE, () => el.currentTime);
     this.current = job;
+    const old = el.dataset.url;
+    el.src = job.url; el.dataset.url = job.url;
+    if (old) URL.revokeObjectURL(old);
+    el.play().catch(() => { if (job.alive) { this.finish(job); onCancel && onCancel(); } });
+    try {
+      if ("mediaSession" in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: text.length > 40 ? text.slice(0, 40) + "…" : text, artist: "Dit Dah Dojo" });
+        navigator.mediaSession.setActionHandler("pause", () => this.stop());
+        navigator.mediaSession.setActionHandler("stop", () => this.stop());
+      }
+    } catch {}
     let lastMark = -1, toneIdx = 0, wasOn = false;
+    const done = () => { if (!job.alive) return; this.finish(job); onEnd && onEnd(); };
+    el.onended = done;
     const tick = () => {
       if (!job.alive) return;
-      const now = ctx.currentTime - t0;
+      const now = el.currentTime - lead;
       while (lastMark + 1 < p.marks.length && p.marks[lastMark + 1].t <= now) { lastMark++; onChar && onChar(p.marks[lastMark].i, p.toks); }
       while (toneIdx < p.tones.length && p.tones[toneIdx].t + p.tones[toneIdx].d < now) toneIdx++;
       const on = toneIdx < p.tones.length && p.tones[toneIdx].t <= now;
       if (on !== wasOn) { wasOn = on; this.toneOn = on; onTone && onTone(on); }
-      if (now >= p.total + 0.05) { this.finish(job); onEnd && onEnd(); return; }
+      if (now >= p.total + 0.05) { done(); return; }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-    job.onTone = onTone;
     return job;
   },
 
@@ -155,18 +272,17 @@ const Sound = {
     if (!this.keyOsc) this.toneOn = false;
     job.onTone && job.onTone(false);
     if (this.current === job) this.current = null;
-    if (this.noiseGain && !this.current && !this.keyOsc) this.noiseGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
   },
 
   stop() {
     const j = this.current;
     if (!j) return;
-    try { j.osc.stop(); } catch {}
+    try { this.el.pause(); } catch {}
     this.finish(j);
     j.onCancel && j.onCancel();
   },
 
-  // Live tone for the key
+  // Live tone for the key (needs the realtime context: a clip can't know how long you hold the key)
   keyDown() {
     const ctx = this.unlock();
     if (this.keyOsc) return;
@@ -185,25 +301,45 @@ const Sound = {
     k.g.gain.setTargetAtTime(0, t, 0.002);
     k.osc.stop(t + 0.03);
     k.osc.onended = () => { try { k.osc.disconnect(); k.g.disconnect(); } catch {} };
+    this.idleClose(20000); // keep it a while for the next press, then close it
   },
 
-  // Little fun effects
+  // Little fun effects, as a short clip on their own player so they can sound over Morse
+  fxCache: {},
   fx(kind) {
-    const ctx = this.unlock();
+    this.prime();
     const seqs = {
       good: [[660, 0.07], [880, 0.07], [1320, 0.12]],
       bad: [[220, 0.12], [165, 0.2]],
       level: [[523, 0.1], [659, 0.1], [784, 0.1], [1047, 0.25]],
       tick: [[1200, 0.03]],
     };
-    let t = ctx.currentTime + 0.01;
-    for (const [f, d] of seqs[kind] || []) {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = kind === "bad" ? "sawtooth" : "triangle"; o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-      o.connect(g).connect(this.master); o.start(t); o.stop(t + d + 0.02);
-      t += d * 0.9;
+    const seq = seqs[kind]; if (!seq) return;
+    const key = kind + "@" + this.opts.vol;
+    if (!this.fxCache[key]) {
+      const R = WAV_RATE, saw = kind === "bad";
+      let len = 0.03; { let t = 0.01; for (const [, d] of seq) { len = Math.max(len, t + d + 0.03); t += d * 0.9; } }
+      const x = new Float32Array(Math.ceil(len * R));
+      let t = 0.01;
+      for (const [f, d] of seq) {
+        const a = Math.round(t * R), m = Math.round((d + 0.02) * R), H = Math.floor(R / 2 / f);
+        for (let i = 0; i < m && a + i < x.length; i++) {
+          const s = i / R, ph = 2 * Math.PI * f * s;
+          // band-limited sawtooth / triangle
+          let v = 0;
+          if (saw) for (let h = 1; h <= H; h++) v += Math.sin(h * ph) / h * (h % 2 ? 1 : -1) * (2 / Math.PI);
+          else for (let h = 1; h <= H; h += 2) v += Math.sin(h * ph) / (h * h) * ((h - 1) / 2 % 2 ? -1 : 1) * (8 / (Math.PI * Math.PI));
+          const env = s < 0.01 ? 0.0001 * Math.pow(2500, s / 0.01) : s < d ? 0.25 * Math.pow(0.0004, (s - 0.01) / (d - 0.01)) : 0;
+          x[a + i] += v * env;
+        }
+        t += d * 0.9;
+      }
+      for (let i = 0; i < x.length; i++) x[i] = limit(x[i] * this.opts.vol);
+      this.fxCache[key] = wavUrl(x);
     }
+    const a = this.fxEl;
+    a.src = this.fxCache[key]; a.currentTime = 0;
+    a.play().catch(() => {});
   },
 };
 

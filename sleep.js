@@ -289,6 +289,7 @@ const Sleep = {
     const ctx = this.ctx, out = this.out, nodes = this.nodes;
     out.gain.cancelScheduledValues(ctx.currentTime); out.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
     setTimeout(() => { for (const n of nodes) { try { n.stop && n.stop(); } catch {} try { n.disconnect(); } catch {} } out.disconnect(); }, 2000);
+    Sound.idleClose(2500); // CarPlay: close the live context after the fade-out
     this.onStop && this.onStop(timerEnded);
     save();
   },

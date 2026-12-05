@@ -119,7 +119,7 @@ const Viz = (() => {
     ix.clearRect(w - step, 0, step, h);
     if (an) {
       // 200 Hz at the bottom to 1200 Hz at the top
-      const hz = Sound.ctx.sampleRate / an.fftSize, lo = 200 / hz, hi = 1200 / hz;
+      const hz = an.context.sampleRate / an.fftSize, lo = 200 / hz, hi = 1200 / hz;
       for (let y = 0; y < h; y += step) {
         const v = fbuf[Math.round(hi - (y / h) * (hi - lo))] / 255;
         if (v < 0.25) continue;

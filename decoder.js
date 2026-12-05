@@ -299,6 +299,7 @@ const MicDecoder = {
     if (this.ctx && this.ownCtx) this.ctx.close().catch(() => {});
     this.stream = this.ctx = null;
     this.setSession("playback");
+    Sound.idleClose(); // CarPlay: close the live context once the mic is off
   },
 
   stop() {

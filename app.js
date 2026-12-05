@@ -434,7 +434,7 @@ function rxNext() {
   Sound.play(c, { wpm: RX.wpm, fw: RX.wpm, onTone: (on) => $("#rxLed").classList.toggle("on", on) });
 }
 function rxStart() {
-  Sound.unlock();
+  Sound.prime();
   Object.assign(RX, { round: (RX.round || 0) + 1, on: true, streak: 0, score: 0, wpm: S.set.wpm, lives: 3, cur: "", n: 0 });
   $("#rxStart").textContent = "⏹ Stop"; rxHud(); rxNext();
 }
@@ -533,7 +533,7 @@ function spSubmit() {
 }
 $("#spGo").addEventListener("click", () => {
   if (SP.on) return spSubmit();
-  Sound.unlock();
+  Sound.prime();
   Object.assign(SP, { on: true, n: 0, pts: 0, wpm: S.set.wpm });
   $("#spLog").innerHTML = ""; $("#spGo").textContent = "✅ Submit"; $("#spMsg").textContent = "Go go go! Type the call and hit Submit.";
   spNext();
@@ -865,10 +865,11 @@ try { launches = +localStorage.getItem("ddd-launches") + 1; localStorage.setItem
 let noHint = false; try { noHint = !!localStorage.getItem("ddd-nohint"); } catch {}
 if (isIos && !standalone && launches >= 2 && !noHint) $("#installHint").classList.remove("hidden");
 $$("[data-close]").forEach((b) => b.addEventListener("click", () => { $("#" + b.dataset.close).classList.add("hidden"); try { localStorage.setItem("ddd-nohint", "1"); } catch {} }));
-for (const ev of ["pointerdown", "touchend", "click"]) document.addEventListener(ev, () => Sound.unlock(), { once: true, passive: true });
+for (const ev of ["pointerdown", "touchend", "click"]) document.addEventListener(ev, () => Sound.prime(), { once: true, passive: true });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) return;
   copyPlayer.stop(); qsoPlayer.stop(); Sound.keyUp(); if (MicDecoder.on || micBusy) micStop();
+  Sound.idleClose(); // no live audio context left behind (CarPlay)
   K.down = false; P.dit = P.dah = false; sk.classList.remove("down"); $$(".paddle").forEach((b) => b.classList.remove("down"));
 });
 
