@@ -286,6 +286,17 @@ const Sleep = {
     this.next();
   },
 
+  // v1.13.2: the letter being sent, read from the Morse player's own play position every frame
+  // (timing it from the "playing" event ran a letter or two behind on iPhone)
+  markNow() {
+    const c = this.clip, el = Sound.slEl;
+    if (!c || !el || el.dataset.url !== c.url) return -1;
+    const t = el.ended ? Infinity : el.currentTime - c.lead;
+    let k = -1;
+    for (let i = 0; i < c.marks.length; i++) if (c.marks[i].t <= t) k = i; else break;
+    return k;
+  },
+
   fade() { return this.endAt ? Math.max(0, Math.min(1, (this.endAt - Date.now()) / 180000)) : 1; },
 
   wpmNow() {
@@ -306,18 +317,16 @@ const Sleep = {
     if (!this.queue.length) { this.waitT = setTimeout(() => this.next(), 3000); return; }
     const item = (this.cur = this.queue.shift());
     this.count++;
-    this.onItem && this.onItem(item);
     const [wpm, fw] = this.wpmNow(), lead = 0.2;
     const p = Sound.plan(item.text, wpm, fw);
     const x = sleepMorseClip(p, this.o.pitch, (this.o.vol / 100) * (this.o.bike ? 1 : 0.5) * this.fade(), lead);
     const el = Sound.slEl, url = wavUrl(x), old = el.dataset.url;
     el.src = url; el.dataset.url = url;
     if (old) URL.revokeObjectURL(old);
-    this.marks = p.marks.map((m) => ({ ...m, at: performance.now() + (lead + m.t) * 1000 + 150 }));
+    this.clip = { url, lead, marks: p.marks };
+    this.onItem && this.onItem(item);
     let done = false;
     const after = () => { if (done || sid !== this.sid) return; done = true; clearTimeout(this.waitT); this.afterMorse(item); };
-    // line the letters on screen up with the sound once it really starts
-    el.onplaying = () => { const t0 = performance.now() - el.currentTime * 1000; this.marks = p.marks.map((m) => ({ ...m, at: t0 + (lead + m.t) * 1000 })); };
     el.onended = after;
     el.play().catch(() => {});
     this.waitT = setTimeout(after, (lead + p.total + 4) * 1000); // backup if the clip never plays
@@ -347,7 +356,7 @@ const Sleep = {
     if (!this.on) return;
     this.on = false; this.sid++;
     [this.endTimer, this.primerTimer, this.waitT, this.fadeT].forEach(clearTimeout); clearInterval(this.minuteTimer);
-    for (const el of [Sound.bgEl, Sound.slEl]) { try { el.onended = el.onplaying = null; el.pause(); } catch {} }
+    for (const el of [Sound.bgEl, Sound.slEl]) { try { el.onended = null; el.pause(); } catch {} }
     window.speechSynthesis?.cancel();
     this.bed = null;
     this.onStop && this.onStop(timerEnded);
@@ -427,17 +436,23 @@ const Sleep = {
   sizeBtn("#nSmaller", -1); sizeBtn("#nBigger", 1);
   $("#nBright").addEventListener("click", (e) => { e.stopPropagation(); S.sleep.bright = !S.sleep.bright; applyLook(); save(); fx("tick"); });
   applyLook();
-  let lastK = -2;
-  const render = () => {
+  let lastK = -2, shown = "";
+  const render = (force = true) => {
+    if (force) shown = "";
+    renderText();
     const now = new Date();
     $("#nClock").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     $("#nLeft").textContent = Sleep.endAt ? `🌙 ${fmt(Sleep.endAt - Date.now())} left` : "🌙 no timer";
     const primer = Date.now() < Sleep.morseAt;
     night.classList.toggle("primer", primer);
     $("#nPhase").textContent = Sleep.paused ? "⏸ Paused" : primer ? `🫁 Breathe and relax · Morse starts in ${fmt(Sleep.morseAt - Date.now())}` : `${Sleep.o?.bike ? "🚲" : "📡"} ${Sleep.wpmNow()[0]} WPM · sentence ${Sleep.count}`;
-    if (Sleep.marks && S.sleep.show) {
-      const t = performance.now(), m = Sleep.marks; let k = -1;
-      for (let i = 0; i < m.length; i++) if (m[i].at <= t) k = i;
+  };
+  // the Morse text, checked every frame and redrawn only when the letter changes
+  const renderText = () => {
+    if (Sleep.clip && S.sleep.show) {
+      const k = Sleep.markNow(), key = `${Sleep.count}:${k}`;
+      if (key === shown) return;
+      shown = key;
       const toks = tokenize(Sleep.cur?.text || "");
       const box = $("#nText");
       box.innerHTML = toks.map((x, i) => `<span class="${i < k ? "d" : i === k ? "c" : ""}">${x === " " ? " " : escapeHtml(x)}</span>`).join("");
@@ -448,8 +463,9 @@ const Sleep = {
         if (c && box.scrollHeight > box.clientHeight) box.scrollTop = c.offsetTop - box.offsetTop - box.clientHeight / 3;
         else if (k < 0) box.scrollTop = 0;
       }
-    } else $("#nText").textContent = "";
+    } else { shown = ""; $("#nText").textContent = ""; }
   };
+  const textLoop = () => { if (!Sleep.on) return; if (!document.hidden) renderText(); requestAnimationFrame(textLoop); };
   Sleep.onItem = () => render();
   Sleep.onStop = (timerEnded) => {
     clearInterval(tick); night.classList.add("hidden"); document.body.classList.remove("sleeping");
@@ -463,7 +479,7 @@ const Sleep = {
     Sleep.start(opts);
     dim = false; night.classList.remove("dim", "hidden"); document.body.classList.add("sleeping");
     $("#nPause").textContent = "⏸";
-    wake(); render(); tick = setInterval(render, 250);
+    wake(); render(); tick = setInterval(() => render(false), 250); requestAnimationFrame(textLoop);
   };
   $("#slStart").addEventListener("click", () => go({ ...o }));
   // bike: easy bedtime stories, loud, nothing else; your own sleep settings stay as they are
