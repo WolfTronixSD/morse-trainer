@@ -137,77 +137,118 @@ async function nextBatch(o) {
 }
 
 /* ---------- the sound ---------- */
-function noiseBuffer(ctx, kind, secs = 8) {
-  const n = ctx.sampleRate * secs, buf = ctx.createBuffer(2, n, ctx.sampleRate);
-  for (let ch = 0; ch < 2; ch++) {
-    const d = buf.getChannelData(ch);
-    let b = 0, p = [0, 0, 0];
-    for (let i = 0; i < n; i++) {
-      const w = Math.random() * 2 - 1;
-      if (kind === "brown") { b = (b + 0.02 * w) / 1.02; d[i] = b * 3.5; }
-      else if (kind === "pink") { p[0] = 0.997 * p[0] + 0.029 * w; p[1] = 0.985 * p[1] + 0.032 * w; p[2] = 0.95 * p[2] + 0.048 * w; d[i] = (p[0] + p[1] + p[2] + w * 0.05) * 1.8; }
-      else if (kind === "crackle") d[i] = Math.random() < 0.0004 ? (Math.random() * 2 - 1) * 0.9 : 0;
-      else d[i] = w * 0.5;
+// CarPlay (v1.13.1): like the rest of the app, Sleep and Bike ride no longer run Web Audio, whose
+// live context made wireless CarPlay stutter. The background (ambience and binaural beats) is a
+// 20 s stereo clip that loops on one <audio> element, and each sentence of Morse is a clip on a
+// second one. Every sound in the background repeats a whole number of times in 20 s, so the loop
+// has no seam. iPhone ignores the volume of <audio>, so fades are made into the clips themselves.
+const BED_SECS = 20;
+
+// biquad (RBJ cookbook) run twice around a repeating buffer, so the result repeats seamlessly too
+function bedFilter(x, type, f, q) {
+  const R = WAV_RATE, w0 = (2 * Math.PI * f) / R, al = Math.sin(w0) / (2 * q), c = Math.cos(w0), a0 = 1 + al;
+  const B = type === "lowpass" ? [(1 - c) / 2, 1 - c, (1 - c) / 2] : type === "highpass" ? [(1 + c) / 2, -(1 + c), (1 + c) / 2] : [al, 0, -al];
+  const b0 = B[0] / a0, b1 = B[1] / a0, b2 = B[2] / a0, a1 = (-2 * c) / a0, a2 = (1 - al) / a0, n = x.length, y = new Float32Array(n);
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let k = 0; k < 2 * n; k++) {
+    const v = x[k % n], o = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1; x1 = v; y2 = y1; y1 = o;
+    if (k >= n) y[k - n] = o;
+  }
+  return y;
+}
+function bedNoise(kind, n) {
+  const w = new Float32Array(n);
+  for (let i = 0; i < n; i++) w[i] = Math.random() * 2 - 1;
+  const d = new Float32Array(n);
+  let b = 0, p = [0, 0, 0];
+  for (let k = 0; k < 2 * n; k++) { // twice around, so brown and pink noise also loop seamlessly
+    const i = k % n, v = w[i];
+    let o;
+    if (kind === "brown") { b = (b + 0.02 * v) / 1.02; o = b * 3.5; }
+    else if (kind === "pink") { p[0] = 0.997 * p[0] + 0.029 * v; p[1] = 0.985 * p[1] + 0.032 * v; p[2] = 0.95 * p[2] + 0.048 * v; o = (p[0] + p[1] + p[2] + v * 0.05) * 1.8; }
+    else if (kind === "crackle") o = Math.random() < 0.0004 ? v * 0.9 : 0;
+    else o = v * 0.5;
+    if (k >= n) d[i] = o;
+  }
+  return d;
+}
+
+// One 20 s loop of the background: { amb: [left, right] | null, beats: [left, right] | null }
+function makeBed(o) {
+  const R = WAV_RATE, n = BED_SECS * R, bed = { amb: null, beats: null };
+  if (o.amb !== "none") {
+    const g = (o.ambVol / 100) * 0.6;
+    bed.amb = [0, 1].map(() => {
+      const out = new Float32Array(n), add = (y, k = 1) => { for (let i = 0; i < n; i++) out[i] += y[i] * k * g; };
+      const loop = (kind, filt, f, q = 0.7) => bedFilter(bedNoise(kind, n), filt, f, q);
+      if (o.amb === "ocean") {
+        const lo = loop("brown", "lowpass", 700), hi = loop("pink", "highpass", 2500);
+        for (let i = 0; i < n; i++) out[i] = (lo[i] + hi[i]) * (0.55 + 0.45 * Math.sin((2 * Math.PI * 0.1 * i) / R)) * g; // waves every 10 s
+      } else if (o.amb === "rain") { add(loop("pink", "bandpass", 1800, 0.4)); add(loop("brown", "lowpass", 300)); }
+      else if (o.amb === "fire") { add(loop("brown", "lowpass", 400)); add(loop("crackle", "highpass", 1500), 1.5); }
+      else if (o.amb === "space") {
+        add(loop("brown", "lowpass", 160));
+        for (const f of [55, 82.4, 110.1]) for (let i = 0; i < n; i++) out[i] += Math.sin((2 * Math.PI * f * i) / R) * 0.05 * g;
+      }
+      return out;
+    });
+  }
+  if (o.primer > 0 || o.beatsUnder) { // binaural beats: a slightly different pitch in each ear
+    const beat = { theta: 6, alpha: 10, delta: 2.5 }[o.wave] || 6, g = (o.beatVol / 100) * 0.25;
+    bed.beats = [180, 180 + beat].map((f) => { const y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = Math.sin((2 * Math.PI * f * i) / R) * g; return y; });
+  }
+  return bed;
+}
+
+// Stereo clip of `secs` seconds from the bed loop. gain(t) for everything, beatGain(t) for the beats.
+function bedMix(bed, secs, { beats = true, gain = () => 1, beatGain = () => 1 } = {}) {
+  const R = WAV_RATE, n = BED_SECS * R, frames = Math.round(secs * R), x = new Float32Array(frames * 2);
+  let g = 1, bg = 1;
+  for (let i = 0; i < frames; i++) {
+    if (!(i & 63)) { g = gain(i / R); bg = beatGain(i / R); }
+    const j = i % n;
+    for (let ch = 0; ch < 2; ch++) {
+      let v = bed.amb ? bed.amb[ch][j] : 0;
+      if (beats && bed.beats) v += bed.beats[ch][j] * bg;
+      x[i * 2 + ch] = v * g;
     }
   }
-  return buf;
+  return x;
+}
+
+// Morse sentence clip, 8 ms edges
+function sleepMorseClip(p, pitch, gain, lead) {
+  const R = WAV_RATE, n = Math.ceil((lead + p.total + 0.15) * R), x = new Float32Array(n), w = (2 * Math.PI * pitch) / R, r = 0.008 * R;
+  for (const s of p.tones) {
+    const a = Math.round((lead + s.t) * R), b = Math.round((lead + s.t + s.d) * R);
+    for (let i = a; i < b && i < n; i++) x[i] = Math.sin(w * i) * Math.min(1, (i - a) / r, (b - i) / r) * gain;
+  }
+  return x;
 }
 
 const Sleep = {
   on: false,
   start(o) {
-    const ctx = Sound.unlock(), t0 = ctx.currentTime;
-    this.o = o; this.ctx = ctx; this.on = true; this.paused = false; this.sid = (this.sid || 0) + 1;
-    this.nodes = [];
-    this.out = ctx.createGain(); this.out.gain.value = 0;
-    this.out.gain.linearRampToValueAtTime(1, t0 + 4); // gentle start
-    this.out.connect(ctx.destination);
-    const keep = (n) => (this.nodes.push(n), n);
-
-    // background ambience
-    if (o.amb !== "none") {
-      const g = keep(ctx.createGain()); g.gain.value = (o.ambVol / 100) * 0.6; g.connect(this.out);
-      const loop = (kind, filt, f, q = 0.7) => {
-        const src = keep(ctx.createBufferSource()); src.buffer = noiseBuffer(ctx, kind); src.loop = true;
-        const bq = keep(ctx.createBiquadFilter()); bq.type = filt; bq.frequency.value = f; bq.Q.value = q;
-        src.connect(bq); src.start(); return bq;
-      };
-      if (o.amb === "ocean") {
-        const waves = keep(ctx.createGain()); waves.gain.value = 0.55;
-        const lfo = keep(ctx.createOscillator()); lfo.frequency.value = 0.09;
-        const depth = keep(ctx.createGain()); depth.gain.value = 0.45; lfo.connect(depth).connect(waves.gain); lfo.start();
-        loop("brown", "lowpass", 700).connect(waves).connect(g);
-        loop("pink", "highpass", 2500).connect(keep(ctx.createGain())).connect(waves);
-      } else if (o.amb === "rain") {
-        loop("pink", "bandpass", 1800, 0.4).connect(g);
-        loop("brown", "lowpass", 300).connect(g);
-      } else if (o.amb === "fire") {
-        loop("brown", "lowpass", 400).connect(g);
-        const cr = loop("crackle", "highpass", 1500); const cg = keep(ctx.createGain()); cg.gain.value = 1.5; cr.connect(cg).connect(g);
-      } else if (o.amb === "space") {
-        loop("brown", "lowpass", 160).connect(g);
-        for (const f of [55, 82.4, 110.1]) { const os = keep(ctx.createOscillator()); os.frequency.value = f; const og = keep(ctx.createGain()); og.gain.value = 0.05; os.connect(og).connect(g); os.start(); }
-      }
+    Sound.prime();
+    Sound.idleClose();
+    this.o = o; this.on = true; this.paused = false; this.sid = (this.sid || 0) + 1;
+    this.bed = makeBed(o);
+    this.bedBeats = !!this.bed.beats;
+    const R = WAV_RATE, quiet = !this.bed.amb && !this.bed.beats;
+    if (quiet) {
+      // nothing in the background (Bike ride): a silent loop keeps the app playing between sentences
+      this.bedPlay(new Float32Array(R), { loop: true, ch: 1 });
+    } else {
+      // gentle 4 s start, then the seamless loop carries on from the same spot
+      this.bedPlay(bedMix(this.bed, BED_SECS, { gain: (t) => Math.min(1, t / 4) }), { then: () => this.bedLoop() });
     }
-
-    // binaural beats: a slightly different pitch in each ear
-    const beat = { theta: 6, alpha: 10, delta: 2.5 }[o.wave] || 6;
-    if (o.primer > 0 || o.beatsUnder) {
-      const merge = keep(ctx.createChannelMerger(2));
-      this.beatGain = keep(ctx.createGain()); this.beatGain.gain.value = (o.beatVol / 100) * 0.25;
-      [[180, 0], [180 + beat, 1]].forEach(([f, ch]) => { const os = keep(ctx.createOscillator()); os.frequency.value = f; os.connect(merge, 0, ch); os.start(); });
-      merge.connect(this.beatGain).connect(this.out);
-    }
-
-    // Morse tone chain
-    this.mGain = keep(ctx.createGain()); this.mGain.gain.value = (o.vol / 100) * (o.bike ? 1 : 0.5); this.mGain.connect(this.out);
 
     // sleep timer with a 3 minute fade
     this.endAt = o.timer ? Date.now() + o.timer * 60000 : 0;
     if (o.timer) {
-      const end = t0 + o.timer * 60;
-      this.out.gain.setValueAtTime(1, Math.max(t0 + 5, end - 180));
-      this.out.gain.linearRampToValueAtTime(0, end);
+      const fadeAt = Math.max(5, o.timer * 60 - 180), len = o.timer * 60 - fadeAt;
+      if (!quiet) this.fadeT = setTimeout(() => this.bedSwap(bedMix(this.bed, len + 1, { beats: this.bedBeats, gain: (t) => Math.max(0, 1 - t / len) }), {}), fadeAt * 1000);
       this.endTimer = setTimeout(() => this.stop(true), o.timer * 60000 + 500);
     }
     this.startedAt = Date.now();
@@ -217,9 +258,31 @@ const Sleep = {
     this.minuteTimer = setInterval(() => { if (!this.paused) { S.stats.sleepMin++; addXp(2); } }, 60000);
   },
 
+  // background player
+  bedPlay(x, { loop = false, then = null, at = 0, ch = 2 } = {}) {
+    const el = Sound.bgEl, url = wavUrl(x, WAV_RATE, ch), old = el.dataset.url;
+    el.loop = loop; el.src = url; el.dataset.url = url;
+    if (old) URL.revokeObjectURL(old);
+    el.onended = then ? () => { if (this.on) then(); } : null;
+    if (at) el.addEventListener("loadedmetadata", () => { try { el.currentTime = at; } catch {} }, { once: true });
+    if (!this.paused) el.play().catch(() => {});
+  },
+  bedLoop() { this.bedPlay(bedMix(this.bed, BED_SECS, { beats: this.bedBeats }), { loop: true }); },
+  // switch the background to another clip at the same spot in the 20 s loop, so it doesn't jump
+  bedSwap(x, opts) {
+    if (!this.on) return;
+    const at = (Sound.bgEl.currentTime || 0) % BED_SECS;
+    this.bedPlay(x, { ...opts, at });
+  },
+
   beginMorse() {
     if (!this.on) return;
-    if (!this.o.beatsUnder && this.beatGain) this.beatGain.gain.linearRampToValueAtTime(0, this.ctx.currentTime + 60);
+    if (!this.o.beatsUnder && this.bedBeats) {
+      // beats fade out over a minute, then the loop goes on without them
+      this.bedBeats = false;
+      const fadeLeft = this.endAt ? (this.endAt - Date.now()) / 1000 - 180 : Infinity;
+      if (fadeLeft > 61) this.bedSwap(bedMix(this.bed, 60, { beatGain: (t) => 1 - t / 60 }), { then: () => this.bedLoop() });
+    }
     this.next();
   },
 
@@ -244,22 +307,20 @@ const Sleep = {
     const item = (this.cur = this.queue.shift());
     this.count++;
     this.onItem && this.onItem(item);
-    const [wpm, fw] = this.wpmNow();
-    const p = Sound.plan(item.text, wpm, fw), ctx = this.ctx, t0 = ctx.currentTime + 0.2;
-    const osc = ctx.createOscillator(); osc.frequency.value = this.o.pitch;
-    const env = ctx.createGain(); env.gain.value = 0;
-    osc.connect(env).connect(this.mGain);
-    const rise = 0.008;
-    for (const s of p.tones) {
-      const a = t0 + s.t, b = a + s.d;
-      env.gain.setValueAtTime(0, a); env.gain.linearRampToValueAtTime(1, a + rise);
-      env.gain.setValueAtTime(1, b - rise); env.gain.linearRampToValueAtTime(0, b);
-    }
-    osc.start(t0); osc.stop(t0 + p.total + 0.1);
-    osc.onended = () => { try { osc.disconnect(); env.disconnect(); } catch {} };
-    this.osc = osc;
-    this.marks = p.marks.map((m) => ({ ...m, at: performance.now() + (0.2 + m.t) * 1000 }));
-    this.waitT = setTimeout(() => this.afterMorse(item), (p.total + 0.3) * 1000);
+    const [wpm, fw] = this.wpmNow(), lead = 0.2;
+    const p = Sound.plan(item.text, wpm, fw);
+    const x = sleepMorseClip(p, this.o.pitch, (this.o.vol / 100) * (this.o.bike ? 1 : 0.5) * this.fade(), lead);
+    const el = Sound.slEl, url = wavUrl(x), old = el.dataset.url;
+    el.src = url; el.dataset.url = url;
+    if (old) URL.revokeObjectURL(old);
+    this.marks = p.marks.map((m) => ({ ...m, at: performance.now() + (lead + m.t) * 1000 + 150 }));
+    let done = false;
+    const after = () => { if (done || sid !== this.sid) return; done = true; clearTimeout(this.waitT); this.afterMorse(item); };
+    // line the letters on screen up with the sound once it really starts
+    el.onplaying = () => { const t0 = performance.now() - el.currentTime * 1000; this.marks = p.marks.map((m) => ({ ...m, at: t0 + (lead + m.t) * 1000 })); };
+    el.onended = after;
+    el.play().catch(() => {});
+    this.waitT = setTimeout(after, (lead + p.total + 4) * 1000); // backup if the clip never plays
   },
 
   afterMorse(item) {
@@ -276,20 +337,19 @@ const Sleep = {
 
   pause(p) {
     this.paused = p;
-    if (this.ctx) (p ? this.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.3) : this.out.gain.setTargetAtTime(this.fade(), this.ctx.currentTime, 0.5));
-    if (p) { try { this.osc && this.osc.stop(); } catch {} speechSynthesis?.cancel(); }
+    if (p) {
+      try { Sound.bgEl.pause(); Sound.slEl.pause(); } catch {}
+      speechSynthesis?.cancel();
+    } else Sound.bgEl.play().catch(() => {});
   },
 
   stop(timerEnded) {
     if (!this.on) return;
-    this.on = false;
-    [this.endTimer, this.primerTimer, this.waitT].forEach(clearTimeout); clearInterval(this.minuteTimer);
-    try { this.osc && this.osc.stop(); } catch {}
+    this.on = false; this.sid++;
+    [this.endTimer, this.primerTimer, this.waitT, this.fadeT].forEach(clearTimeout); clearInterval(this.minuteTimer);
+    for (const el of [Sound.bgEl, Sound.slEl]) { try { el.onended = el.onplaying = null; el.pause(); } catch {} }
     window.speechSynthesis?.cancel();
-    const ctx = this.ctx, out = this.out, nodes = this.nodes;
-    out.gain.cancelScheduledValues(ctx.currentTime); out.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
-    setTimeout(() => { for (const n of nodes) { try { n.stop && n.stop(); } catch {} try { n.disconnect(); } catch {} } out.disconnect(); }, 2000);
-    Sound.idleClose(2500); // CarPlay: close the live context after the fade-out
+    this.bed = null;
     this.onStop && this.onStop(timerEnded);
     save();
   },

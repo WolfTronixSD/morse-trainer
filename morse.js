@@ -31,16 +31,16 @@ function escapeHtml(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<"
 // wireless CarPlay stutter and drop out, even while it is only suspended (Apple developer forum
 // thread 828298). So Morse and the little effects are now worked out ahead of time into a WAV
 // clip and played by plain <audio> elements, with no Web Audio running at all. The realtime
-// context is only opened for things that need it right away (straight key and paddles, the mic,
-// Sleep mode) and is closed, not suspended, as soon as they stop.
+// context is only opened for things that need it right away (straight key and paddles, the mic)
+// and is closed, not suspended, as soon as they stop. Sleep mode has its own clips (sleep.js).
 const WAV_RATE = 22050; // plenty for tones up to 1.3 kHz; keeps long QSO clips small
 
-function wavUrl(x, rate = WAV_RATE) {
+function wavUrl(x, rate = WAV_RATE, ch = 1) { // x: samples, interleaved when stereo
   const n = x.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
   const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
   str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt ");
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2 * ch, true); v.setUint16(32, 2 * ch, true); v.setUint16(34, 16, true);
   str(36, "data"); v.setUint32(40, n * 2, true);
   const pcm = new Int16Array(buf, 44); // little-endian, like every phone and computer
   for (let i = 0; i < n; i++) pcm[i] = Math.max(-1, Math.min(1, x[i])) * 32767;
@@ -117,18 +117,19 @@ const Sound = {
     if (!this.el) {
       try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
       this.el = this.makeEl(); this.fxEl = this.makeEl();
+      this.bgEl = this.makeEl(); this.slEl = this.makeEl(); // Sleep mode: background loop and Morse
     }
     if (this.primed) return;
     this.primed = true;
     const url = wavUrl(new Float32Array(2205));
-    for (const a of [this.el, this.fxEl]) {
-      if (this.current) continue; // a clip is already playing on it
+    for (const a of [this.el, this.fxEl, this.bgEl, this.slEl]) {
+      if (a === this.el && this.current) continue; // a clip is already playing on it
       a.src = url;
       a.play().catch(() => { this.primed = false; });
     }
   },
 
-  // The realtime context, only for the key, the mic and Sleep mode. Closed again by idleClose().
+  // The realtime context, only for the key and the mic. Closed again by idleClose().
   unlock() {
     clearTimeout(this.closeT);
     this.prime();
