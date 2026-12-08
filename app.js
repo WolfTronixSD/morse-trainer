@@ -11,13 +11,14 @@ const DEFAULTS = {
   copy: { mode: "groups", chars: "letters", koch: 2, size: 5, count: 10, custom: "CQ CQ DE DL1ABC K" },
   games: { rxSet: "letters", spSet: "calls" },
   xp: 0, streak: 0, lastDay: "",
-  stats: { sessions: 0, chars: 0, perfect: 0, qsos: 0, qsoPerfect: 0, sends: 0, history: [], rxBest: 0, spBest: 0, maxWpm: 0 },
+  stats: { sessions: 0, chars: 0, perfect: 0, qsos: 0, qsoPerfect: 0, sends: 0, history: [], rxBest: 0, spBest: 0, maxWpm: 0, chr: {} },
   badges: {},
   ui: {}, // last tab, QSO type, game, key type, chart page and mic settings
 };
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { S = {}; }
 S = { ...DEFAULTS, ...S, set: { ...DEFAULTS.set, ...S.set }, copy: { ...DEFAULTS.copy, ...S.copy }, games: { ...DEFAULTS.games, ...S.games }, stats: { ...DEFAULTS.stats, ...S.stats }, badges: { ...S.badges }, ui: { ...S.ui } };
+S.stats.chr = { ...S.stats.chr };
 // v1.9: the tone got a louder range, so lift old quiet volumes once
 if (!S.ui.loud) { S.ui.loud = 1; if (S.set.vol < 100) S.set.vol = 100; }
 // Another open copy of the app (an old Safari tab, say) must not overwrite newer settings:
@@ -249,13 +250,56 @@ function changeWpm(d) {
   toast(`${d > 0 ? "🐇" : "🐢"} ${s.wpm} WPM`, 900);
 }
 
+/* ---------- weak letters ---------- */
+// Every character you hear in Copy, Reflex and Call Sprint updates its miss rate (recent
+// tries count most), so a letter you've since learned drops out of the weak list by itself.
+function noteChar(c, ok) {
+  if (!c || c === " " || !CODE[c]) return;
+  const r = S.stats.chr[c] || [0, 0];
+  const a = Math.max(0.15, 1 / (r[0] + 1)); // the first few tries count fully, then a running average
+  S.stats.chr[c] = [Math.min(999, r[0] + 1), Math.round((r[1] + ((ok ? 0 : 1) - r[1]) * a) * 1000) / 1000];
+}
+function noteAlign(ops) {
+  for (const [k, a] of ops) { if (k === "ok") noteChar(a, true); else if (k === "sub" || k === "miss") noteChar(a, false); }
+}
+// weakest first: seen at least 3 times and missed at least 1 in 8 lately
+const weakList = (n = 8) => Object.entries(S.stats.chr).filter(([, [k, r]]) => k >= 3 && r >= 0.125).sort((a, b) => b[1][1] - a[1][1]).slice(0, n);
+const weakReady = () => weakList().length >= 2;
+// the drill: weak characters weighted by how often you miss them, with a few others mixed in
+function weakPool() {
+  const w = weakList(10);
+  const pool = w.map(([c, [, r]]) => [c, 1 + r * 4]);
+  const base = (S.copy.chars === "koch" ? kochSet(S.copy.koch) : Object.keys(S.stats.chr).join("")) || SETS.letters;
+  for (const c of base.length >= 4 ? base : SETS.letters) if (!pool.some((p) => p[0] === c)) pool.push([c, 0.35]);
+  return pool;
+}
+function weakPick(pool) {
+  let t = Math.random() * pool.reduce((a, p) => a + p[1], 0);
+  for (const [c, wt] of pool) if ((t -= wt) <= 0) return c;
+  return pool[0][0];
+}
+function weakText(size, count) {
+  const pool = weakPool(), out = [];
+  for (let g = 0; g < count; g++) { let s = ""; for (let i = 0; i < size; i++) s += weakPick(pool); out.push(s); }
+  return out.join(" ");
+}
+const pctTxt = (r) => `${Math.round(r * 100)}%`;
+function renderWeak() {
+  const w = weakList();
+  $("#weakList").innerHTML = w.length
+    ? w.map(([c, [, r]]) => `<button data-play="${escapeHtml(c)}"><b>${escapeHtml(c)}</b><small>missed ${pctTxt(r)}</small></button>`).join("")
+    : `<p class="hint">Nothing weak yet. Copy, Reflex and Call Sprint keep track of the characters you miss.</p>`;
+  $("#weakDrill").classList.toggle("hidden", !weakReady());
+}
+$("#weakList").addEventListener("click", (e) => { const b = e.target.closest("[data-play]"); if (b) Sound.play(b.dataset.play); });
+
 /* ---------- COPY tab ---------- */
 let copyText = "", copyScored = "";
 function newCopyText() {
   const c = S.copy;
   if (c.mode === "groups") {
-    const chars = c.chars === "koch" ? kochSet(c.koch) : SETS[c.chars];
-    copyText = groups(chars, c.size, c.count);
+    if (c.chars === "weak") copyText = weakText(c.size, c.count);
+    else copyText = groups(c.chars === "koch" ? kochSet(c.koch) : SETS[c.chars], c.size, c.count);
   } else if (c.mode === "words") copyText = Array.from({ length: c.count }, () => pick(WORDS)).join(" ");
   else if (c.mode === "calls") copyText = Array.from({ length: Math.max(3, Math.round(c.count / 2)) }, callsign).join(" ");
   else copyText = ($("#customText").value || "CQ").toUpperCase().trim();
@@ -283,6 +327,9 @@ function syncCopyUi() {
   $("#charSet").parentElement.querySelector(".lbl").classList.toggle("hidden", c.mode !== "groups");
   $("#charSet").classList.toggle("hidden", c.mode !== "groups");
   $("#kochRow").classList.toggle("hidden", !(c.mode === "groups" && c.chars === "koch"));
+  const wk = c.mode === "groups" && c.chars === "weak";
+  $("#weakInfo").classList.toggle("hidden", !wk);
+  if (wk) $("#weakInfo").textContent = weakReady() ? `🎯 Mostly ${weakList(6).map(([ch]) => ch).join(" ")} with a few others mixed in` : "🎯 Not enough to go on yet: copy a few groups first. Until then you get a mix of everything you've heard.";
   $("#groupSize").parentElement.classList.toggle("hidden", c.mode !== "groups");
   $("#customOpts").classList.toggle("hidden", c.mode !== "custom");
   $("#kochLesson").value = c.koch; $("#kochVal").textContent = c.koch;
@@ -338,6 +385,7 @@ function scoreCopy() {
   const gainFull = right * (S.set.wpm / 10) * (pct === 100 ? 1.5 : 1);
   const gain = firstTry ? gainFull : 0; // a re-check shows the score but doesn't pay again
   if (firstTry) {
+  noteAlign(ops);
   st.sessions++; st.chars += right; if (pct === 100) st.perfect++;
   if (pct >= 90) st.maxWpm = Math.max(st.maxWpm, S.set.wpm);
   st.history = [...st.history, pct].slice(-20);
@@ -414,27 +462,32 @@ function startQuiz() {
 
 /* ---------- GAMES: Reflex ---------- */
 const RX = { on: false, set: S.games.rxSet, streak: 0, score: 0, wpm: 20, lives: 3, cur: "", locked: true, n: 0 };
-function rxChars() { return RX.set === "koch" ? kochSet(S.copy.koch).replace(/[^A-Z0-9.,?/=]/g, "") : SETS[RX.set]; }
+function rxChars() {
+  if (RX.set === "weak") { const p = weakPool(); return p.slice(0, Math.max(6, weakList(10).length)).map((x) => x[0]).join(""); }
+  return RX.set === "koch" ? kochSet(S.copy.koch).replace(/[^A-Z0-9.,?/=]/g, "") : SETS[RX.set];
+}
 function rxKochUi() {
   $("#rxKochRow").classList.toggle("hidden", RX.set !== "koch");
   $("#rxKochLesson").value = S.copy.koch; $("#rxKochVal").textContent = S.copy.koch;
   $("#rxKochChars").textContent = kochSet(S.copy.koch).split("").join(" ");
 }
-function rxPad() { rxKochUi(); $("#rxPad").innerHTML = rxChars().split("").map((c) => `<button data-c="${c}">${c}</button>`).join(""); }
+function rxPad() { rxKochUi(); RX.chars = rxChars(); $("#rxPad").innerHTML = RX.chars.split("").map((c) => `<button data-c="${c}">${c}</button>`).join(""); }
 function rxHud() {
   $("#rxStreak").textContent = RX.streak; $("#rxScore").textContent = RX.score; $("#rxWpm").textContent = RX.wpm; $("#rxBest").textContent = S.stats.rxBest;
 }
 function rxMsg(t, cls = "") { const m = $("#rxMsg"); m.textContent = t; m.className = "rx-msg " + cls; }
 function rxNext() {
   if (!RX.on) return;
-  const chars = rxChars();
-  let c; do c = pick(chars); while (c === RX.cur && chars.length > 1);
+  const chars = RX.chars || rxChars();
+  const pool = RX.set === "weak" ? weakPool().filter((p) => chars.includes(p[0])) : null;
+  let c; do c = pool ? weakPick(pool) : pick(chars); while (c === RX.cur && chars.length > 1);
   RX.cur = c; RX.locked = false; RX.t = performance.now();
   rxMsg(`${"❤️".repeat(RX.lives)}${"🖤".repeat(3 - RX.lives)}  Listen…`);
   Sound.play(c, { wpm: RX.wpm, fw: RX.wpm, onTone: (on) => $("#rxLed").classList.toggle("on", on) });
 }
 function rxStart() {
   Sound.prime();
+  if (RX.set === "weak") rxPad(); // the latest weak letters
   Object.assign(RX, { round: (RX.round || 0) + 1, on: true, streak: 0, score: 0, wpm: S.set.wpm, lives: 3, cur: "", n: 0 });
   $("#rxStart").textContent = "⏹ Stop"; rxHud(); rxNext();
 }
@@ -450,6 +503,7 @@ $("#rxPad").addEventListener("click", (e) => {
   if (RX.locked) return;
   RX.locked = true;
   const ms = performance.now() - RX.t;
+  noteChar(RX.cur, b.dataset.c === RX.cur);
   if (b.dataset.c === RX.cur) {
     RX.streak++; RX.n++;
     const bonus = ms < 1200 ? 2 : 1;
@@ -494,8 +548,8 @@ function spHud() { $("#spN").textContent = `${SP.n}/${SP.total}`; $("#spPts").te
 function spTarget() {
   const set = S.games.spSet;
   if (set === "calls") return callsign();
-  const n = 3 + rnd(3);
-  let t = ""; for (let i = 0; i < n; i++) t += pick(SETS[set]);
+  const n = 3 + rnd(3), pool = set === "weak" ? weakPool() : null;
+  let t = ""; for (let i = 0; i < n; i++) t += pool ? weakPick(pool) : pick(SETS[set]);
   return t;
 }
 function spSetUi() {
@@ -524,6 +578,7 @@ function spSubmit() {
   if (!got) return spPlay();
   const ok = got === SP.call;
   SP.waiting = true;
+  noteAlign(align(SP.call, got).ops);
   let p = 0;
   if (ok) { p = Math.round(SP.call.length * SP.wpm * (SP.repeated ? 0.5 : 1)); SP.pts += p; SP.wpm = Math.min(60, SP.wpm + 2); fx("good"); }
   else { SP.wpm = Math.max(8, SP.wpm - 2); fx("bad"); }
@@ -694,6 +749,7 @@ function renderMe() {
   $("#stats").innerHTML = [["⭐", S.xp, "Total XP"], ["🔥", S.streak, "Day streak"], ["🎧", st.sessions, "Copies"], ["🔤", st.chars, "Chars copied"], ["🎯", avg + "%", "Avg accuracy"],
     ["🚀", st.maxWpm || "—", "Top WPM 90%+"], ["📻", st.qsos, "QSO quizzes"], ["⚡", st.rxBest, "Reflex streak"], ["🏁", st.spBest, "Sprint record"]]
     .map(([i, v, n]) => `<div><b>${i} ${v}</b><small>${n}</small></div>`).join("");
+  renderWeak();
   $("#badges").innerHTML = BADGES.map((b) => `<div class="badge ${S.badges[b.id] ? "" : "locked"}"><i>${b.i}</i><b>${b.n}</b><small>${b.d}</small></div>`).join("");
   $("#joke").textContent = "😄 " + pick(JOKES);
   // accuracy bars
@@ -710,6 +766,10 @@ function renderMe() {
     x.fill();
   });
 }
+$("#weakDrill").addEventListener("click", () => {
+  Object.assign(S.copy, { mode: "groups", chars: "weak" }); save(); syncCopyUi(); newCopyText();
+  $('.tabs button[data-tab="copy"]').click();
+});
 $("#settingsHere").innerHTML = `<button class="big" id="openSettings">🎛️ Speed, tone, noise &amp; theme</button>`;
 $("#openSettings").addEventListener("click", () => openSheet());
 $("#resetAll").addEventListener("click", () => {

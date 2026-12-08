@@ -348,3 +348,10 @@ button, a, summary, label, input { touch-action: manipulation; }
 .toggles .sub { padding-left: 28px; }
 .tabs button { font-size: .8rem; }
 .tabs i { font-size: 1.6rem; }
+
+/* ---------- v1.15: weak letters ---------- */
+.weak-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; margin: 8px 0; }
+.weak-list button { padding: 8px 4px; border-radius: 14px; background: rgba(0,0,0,.28); border: 1px solid var(--line); text-align: center; min-height: 44px; }
+.weak-list button b { display: block; font-size: 1.5rem; }
+.weak-list button small { display: block; color: var(--bad, #ff6b8a); font-size: .75rem; }
+.weak-list .hint { grid-column: 1 / -1; }

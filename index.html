@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=1.14.0">
+<link rel="stylesheet" href="style.css?v=1.15.0">
 </head>
 <body data-theme="neon">
 <canvas id="confetti"></canvas>
@@ -57,7 +57,9 @@
           <button data-v="mixed">Mixed</button>
           <button data-v="punct">+ Punctuation</button>
           <button data-v="koch">Koch</button>
+          <button data-v="weak">🎯 My weak ones</button>
         </div>
+        <p class="hint hidden" id="weakInfo"></p>
         <div id="kochRow" class="row hidden">
           <label class="lbl">Koch lesson <b id="kochVal">2</b></label>
           <input type="range" id="kochLesson" min="2" max="41" value="2">
@@ -75,6 +77,7 @@
         <p><b>Koch method</b> (pick <b>Koch</b> above): you learn every letter at full speed from day one, starting with only two, K and M. Score 90% or better on a check and the next letter unlocks, one at a time, through all 40 lessons (K M U R E S N A P T L W I . J Z = F O Y , V G 5 / Q 9 2 H 3 8 B ? 4 7 C 1 D 6 0 X). Hearing whole sound patterns at speed beats counting dits, so you never have to unlearn a slow habit. Drag the lesson slider to jump ahead or go back.</p>
         <p><b>Groups</b>: random letters (5 per group, change it with the slider) in blocks, the classic drill. <b>Words</b>: common words and ham words. <b>Callsigns</b>: random calls like a pileup. <b>My text</b>: plays whatever you type.</p>
         <p><b>How to drill</b>: tap ▶, write what you hear in the box (skip what you miss, don't stop), then ✅ Check. Green = right, red = wrong, grey = missed. 🐢 🐇 change the speed. VVV and BT at the start is the usual "tuning up" call, turn it off in settings.</p>
+        <p><b>🎯 My weak ones</b>: the wolf keeps track of every character you miss in Copy, Reflex and Call Sprint, and these groups bring up your weakest ones much more often. As you get them right they fade out of the drill.</p>
         <p><b>Farnsworth</b> (tap the WPM button at the top): letters stay at full speed but with extra space between them. Lower the second speed to give your brain time while keeping the sound of each letter fast.</p></details>
     </div>
 
@@ -159,6 +162,7 @@
           <button data-v="numbers">0–9</button>
           <button data-v="mixed">A–Z + 0–9</button>
           <button data-v="koch">Koch set</button>
+          <button data-v="weak">🎯 Weak</button>
         </div>
         <div id="rxKochRow" class="row hidden">
           <label class="lbl">Koch lesson <b id="rxKochVal">2</b> · 20 in a row unlocks the next letter</label>
@@ -184,6 +188,7 @@
           <button data-v="letters">A–Z</button>
           <button data-v="numbers">0–9</button>
           <button data-v="mixed">A–Z + 0–9</button>
+          <button data-v="weak">🎯 Weak</button>
         </div>
         <div class="rx-msg" id="spMsg">25 rounds. Right answer = faster and more points. Wrong = slower. Like a real pileup, minus the lids.</div>
         <input id="spInput" aria-label="Your answer" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Callsign" enterkeyhint="go">
@@ -257,6 +262,7 @@
         <p><b>⚡ Reflex</b>: you hear one character, tap it on the pad. Every 3 right in a row adds 1 WPM, a quick answer (under 1.2 s) scores double, a miss costs a heart and 1 WPM. Three misses ends the round. Before you start, tap any key to hear it.</p>
         <p><b>Koch set</b> uses your Koch lesson (shared with the Copy tab). Get 20 in a row and the next letter unlocks right in the game, or use the slider.</p>
         <p><b>A–Z + 0–9</b> mixes letters and numbers together.</p>
+        <p><b>🎯 Weak</b> (in both games) drills the characters you miss most, tracked across Copy, Reflex and Call Sprint. Me › 🎯 Weak letters shows the list.</p>
         <p><b>🏁 Call Sprint</b>: 25 callsigns like a contest pileup. Type what you heard and press ✅ Submit (or Go on the keyboard). Right = more points and faster, wrong = slower. 🔁 Again replays it for half the points. Pick A–Z, 0–9 or A–Z + 0–9 instead of callsigns to sprint through random 3 to 5 character groups.</p></details></div>
   </section>
 
@@ -378,6 +384,11 @@
       <h3>📈 Copy accuracy (last 20)</h3>
       <canvas id="histo" height="120"></canvas>
     </div>
+    <div class="card" id="weakCard">
+      <h3>🎯 Weak letters</h3>
+      <div class="weak-list" id="weakList"></div>
+      <button class="ghost" id="weakDrill">🎯 Drill them in Copy</button>
+    </div>
     <div class="card">
       <h3>🏆 Badges</h3>
       <div class="badges" id="badges"></div>
@@ -390,7 +401,7 @@
     <button class="big" id="shareApp2">📤 Share Dit Dah Dojo with a friend</button>
     <button class="ghost danger" id="resetAll">🗑️ Reset progress</button>
     </div>
-    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.14.0 · 73 de Dit Dah Dojo</p>
+    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.15.0 · 73 de Dit Dah Dojo</p>
   </section>
 </main>
 
@@ -455,12 +466,12 @@
   <button data-tab="me"><i>🏆</i>Me</button>
 </nav>
 
-<script src="morse.js?v=1.14.0"></script>
-<script src="dsp.js?v=1.14.0"></script>
-<script src="decoder.js?v=1.14.0"></script>
-<script src="lingo.js?v=1.14.0"></script>
-<script src="app.js?v=1.14.0"></script>
-<script src="viz.js?v=1.14.0"></script>
-<script src="sleep.js?v=1.14.0"></script>
+<script src="morse.js?v=1.15.0"></script>
+<script src="dsp.js?v=1.15.0"></script>
+<script src="decoder.js?v=1.15.0"></script>
+<script src="lingo.js?v=1.15.0"></script>
+<script src="app.js?v=1.15.0"></script>
+<script src="viz.js?v=1.15.0"></script>
+<script src="sleep.js?v=1.15.0"></script>
 </body>
 </html>

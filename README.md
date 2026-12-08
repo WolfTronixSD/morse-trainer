@@ -13,6 +13,7 @@ Open it in Safari, tap **Share → Add to Home Screen**, and it runs full screen
 - 🌙 Sleep mode (Start up top, everything else folded under Customise): easy news, Wikipedia or bedtime fables in slow Morse with a sleep timer and fade out, an optional binaural relax primer (alpha, theta, delta), ocean, rain, fire or space sounds, and a dark night screen
 - 📖 Chart and refresher guide (on the Me tab): letters, numbers, prosigns (VVV, BT, BK, KN, AR, SK…), ham lingo, Q codes and annotated sample QSOs
 - 🔦 Phone flashlight blinks along with the Morse (Android Chrome; iPhone browsers do not allow it)
+- 🎯 Weak-letter drills: every miss in Copy, Reflex and Call Sprint is tracked, and 🎯 modes bring your weakest characters up more often
 - 🏆 XP, ranks, badges, daily streak, themes, Farnsworth, QRN and QSB
 
 Plain static files: `index.html`, `style.css`, `morse.js` (Morse table, sound, generators), `dsp.js` (tone filter, runs in an AudioWorklet), `decoder.js` (adaptive mic decoder), `app.js` (UI), `sw.js` (offline).
