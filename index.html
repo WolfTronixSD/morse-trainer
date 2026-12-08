@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=1.18.0">
+<link rel="stylesheet" href="style.css?v=1.19.0">
 </head>
 <body data-theme="neon">
 <canvas id="confetti"></canvas>
@@ -418,11 +418,21 @@
       <h3>⚙️ Settings</h3>
       <div id="settingsHere"></div>
     </div>
+    <div class="card" id="backupCard">
+      <h3>💾 Backup</h3>
+      <p class="hint">Safari can clear website data, and that would wipe your XP, badges and settings. Save a backup file (in Files or iCloud Drive) and you can always bring it all back.</p>
+      <p class="hint" id="backupWhen"></p>
+      <div class="row two">
+        <button class="ghost" id="backupSave">💾 Save backup</button>
+        <button class="ghost" id="backupLoad">📂 Restore</button>
+      </div>
+      <input type="file" id="backupFile" accept=".json,application/json,text/plain" hidden>
+    </div>
     <div class="card joke" id="joke"></div>
     <button class="big" id="shareApp2">📤 Share Dit Dah Dojo with a friend</button>
     <button class="ghost danger" id="resetAll">🗑️ Reset progress</button>
     </div>
-    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.18.0 · 73 de Dit Dah Dojo</p>
+    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.19.0 · 73 de Dit Dah Dojo</p>
   </section>
 </main>
 
@@ -491,12 +501,12 @@
   <button data-tab="me"><i>🏆</i>Me</button>
 </nav>
 
-<script src="morse.js?v=1.18.0"></script>
-<script src="dsp.js?v=1.18.0"></script>
-<script src="decoder.js?v=1.18.0"></script>
-<script src="lingo.js?v=1.18.0"></script>
-<script src="app.js?v=1.18.0"></script>
-<script src="viz.js?v=1.18.0"></script>
-<script src="sleep.js?v=1.18.0"></script>
+<script src="morse.js?v=1.19.0"></script>
+<script src="dsp.js?v=1.19.0"></script>
+<script src="decoder.js?v=1.19.0"></script>
+<script src="lingo.js?v=1.19.0"></script>
+<script src="app.js?v=1.19.0"></script>
+<script src="viz.js?v=1.19.0"></script>
+<script src="sleep.js?v=1.19.0"></script>
 </body>
 </html>

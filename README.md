@@ -16,6 +16,7 @@ Open it in Safari, tap **Share → Add to Home Screen**, and it runs full screen
 - 🎯 Weak-letter drills: every miss in Copy, Reflex and Call Sprint is tracked, and 🎯 modes bring your weakest characters up more often
 - 🎯 Speed goal: set a target WPM, every 90%+ copy steps the Farnsworth spacing (then the letters) up by 1 WPM, charted on Me
 - 📡 Real-band practice in Call Sprint and QSOs: QRM from nearby stations, deep QSB fading and a pileup of other callers
+- 💾 Backup and restore: save your progress to a file (Files or iCloud Drive) so a Safari data wipe can't take it
 - 🏆 XP, ranks, badges, daily streak, themes, Farnsworth, QRN and QSB
 
 Plain static files: `index.html`, `style.css`, `morse.js` (Morse table, sound, generators), `dsp.js` (tone filter, runs in an AudioWorklet), `decoder.js` (adaptive mic decoder), `app.js` (UI), `sw.js` (offline).

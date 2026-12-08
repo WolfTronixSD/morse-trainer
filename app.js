@@ -815,7 +815,7 @@ function renderMe() {
   $("#stats").innerHTML = [["⭐", S.xp, "Total XP"], ["🔥", S.streak, "Day streak"], ["🎧", st.sessions, "Copies"], ["🔤", st.chars, "Chars copied"], ["🎯", avg + "%", "Avg accuracy"],
     ["🚀", st.maxWpm || "—", "Top WPM 90%+"], ["📻", st.qsos, "QSO quizzes"], ["⚡", st.rxBest, "Reflex streak"], ["🏁", st.spBest, "Sprint record"]]
     .map(([i, v, n]) => `<div><b>${i} ${v}</b><small>${n}</small></div>`).join("");
-  renderWeak(); renderGoal();
+  renderWeak(); renderGoal(); renderBackup();
   $("#badges").innerHTML = BADGES.map((b) => `<div class="badge ${S.badges[b.id] ? "" : "locked"}"><i>${b.i}</i><b>${b.n}</b><small>${b.d}</small></div>`).join("");
   $("#joke").textContent = "😄 " + pick(JOKES);
   // accuracy bars
@@ -833,6 +833,45 @@ function renderMe() {
   });
 }
 $("#goalSet").addEventListener("click", () => { openSheet(); setTimeout(() => $("#goal").scrollIntoView({ block: "center" }), 120); });
+/* ---------- backup and restore ---------- */
+const BACKUP_KIND = "ditdahdojo-backup";
+function renderBackup() {
+  const t = S.ui.lastBackup, days = t ? Math.floor((Date.now() - t) / 86400000) : -1;
+  $("#backupWhen").textContent = t ? `Last backup: ${days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`}${days >= 14 ? " · time for a fresh one" : ""}` : "No backup yet.";
+}
+async function backupSave() {
+  S.ui.lastBackup = Date.now(); save();
+  const body = JSON.stringify({ kind: BACKUP_KIND, v: 1, at: new Date().toISOString(), level: levelOf(S.xp), data: S }, null, 1);
+  const name = `ditdahdojo-backup-${today()}.json`;
+  try {
+    const file = new File([body], name, { type: "application/json" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: "Dit Dah Dojo backup" });
+      toast("💾 Backup ready. Pick Save to Files to keep it.", 2600); renderBackup(); return;
+    }
+  } catch (e) { if (e && e.name === "AbortError") { renderBackup(); return; } }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([body], { type: "application/json" })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  toast("💾 Backup saved to your downloads", 2400); renderBackup();
+}
+function backupRestore(text) {
+  let b;
+  try { b = JSON.parse(text); } catch { toast("🙈 That file isn't a Dit Dah Dojo backup", 3000); return; }
+  const d = b && b.kind === BACKUP_KIND ? b.data : b && b.stats && b.set ? b : null; // also takes a bare saved state
+  if (!d || typeof d !== "object" || !d.stats || !d.set) { toast("🙈 That file isn't a Dit Dah Dojo backup", 3000); return; }
+  const when = b.at ? new Date(b.at).toLocaleDateString() : "an earlier day";
+  if (!confirm(`Restore the backup from ${when}?\n\nLevel ${levelOf(+d.xp || 0)}, ${+d.xp || 0} XP, ${Object.keys(d.badges || {}).length} badges.\nThis replaces your progress and settings on this phone.`)) return;
+  d.ui = { ...(d.ui || {}), lastBackup: Date.now() };
+  try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { toast("⚠️ Couldn't write the backup: storage is full or this is a Private tab", 4000); return; }
+  staleCopy = true; // this copy must not save its old state over the restored one on the way out
+  toast("✅ Restored! Reloading…", 1500);
+  setTimeout(() => location.reload(), 900);
+}
+$("#backupSave").addEventListener("click", () => { fx("tick"); backupSave(); });
+$("#backupLoad").addEventListener("click", () => { $("#backupFile").value = ""; $("#backupFile").click(); });
+$("#backupFile").addEventListener("change", async (e) => { const f = e.target.files && e.target.files[0]; if (f) backupRestore(await f.text()); });
 $("#weakDrill").addEventListener("click", () => {
   Object.assign(S.copy, { mode: "groups", chars: "weak" }); save(); syncCopyUi(); newCopyText();
   $('.tabs button[data-tab="copy"]').click();
