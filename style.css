@@ -365,3 +365,19 @@ button, a, summary, label, input { touch-action: manipulation; }
 /* ---------- v1.17: band conditions ---------- */
 .pills.band { align-items: center; margin: 8px 0; }
 .band-lbl { color: var(--muted); font-size: .85rem; font-weight: 600; margin-right: 2px; }
+
+/* ---------- v1.20: car (Bike ride) ---------- */
+#nBig { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#nBigChar { font: 800 min(62vw, 40vh)/1 ui-monospace, Menlo, monospace; color: #c9c4ff; text-shadow: 0 0 24px rgba(150,140,255,.6); min-height: 1em; }
+#nBigWord { font: 700 min(12vw, 7vh)/1.2 ui-monospace, Menlo, monospace; letter-spacing: .12em; color: #3a3760; min-height: 1.2em; word-break: break-all; }
+#nBigWord .d { color: #6d68a8; }
+#nBigWord .c { color: #c9c4ff; }
+#night.bright #nBigChar { color: #ffe14d; text-shadow: none; }
+#night.bright #nBigWord { color: #8f8bbd; }
+#night.bright #nBigWord .d { color: #fff; }
+#night.bright #nBigWord .c { color: #ffe14d; }
+#night.one .n-moon { display: none; }
+#nOne.on { background: #2a2850; color: #fff; }
+.n-btns .n-repeat { font-size: 1.15rem; padding: 14px 22px; color: #c9c4ff; border-color: #4a4690; }
+#night.bright .n-btns .n-repeat { color: #fff; }
+.n-btns { flex-wrap: wrap; justify-content: center; }

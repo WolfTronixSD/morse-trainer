@@ -6,6 +6,7 @@ const SLEEP_DEFAULTS = {
   source: "ham", easy: true, wpm: 18, fw: 10, pitch: 550, vol: 60, echo: false, drift: true, show: true,
   primer: 5, wave: "theta", beatsUnder: true, beatVol: 35, amb: "ocean", ambVol: 35, timer: 30, custom: "", zoom: 0, bright: false,
   sync: 0.6, // seconds the letter on screen runs ahead of the play position (headphones and the car play late)
+  one: false, // night screen shows one giant letter (and the word) instead of the sentence
 };
 // A settings link is used once: opening the same bookmark again must not undo newer choices
 let fromLink = null;
@@ -257,6 +258,8 @@ const Sleep = {
     this.queue = []; this.cur = null; this.count = 0;
     this.primerTimer = setTimeout(() => this.beginMorse(), o.primer * 60000 + 300);
     this.minuteTimer = setInterval(() => { if (!this.paused) { S.stats.sleepMin++; addXp(2); } }, 60000);
+    this.prev = null;
+    this.remote(true);
   },
 
   // background player
@@ -318,6 +321,7 @@ const Sleep = {
     } catch { this.queue = []; }
     if (!this.on || sid !== this.sid) return;
     if (!this.queue.length) { this.waitT = setTimeout(() => this.next(), 3000); return; }
+    if (this.cur) this.prev = this.cur;
     const item = (this.cur = this.queue.shift());
     this.count++;
     const [wpm, fw] = this.wpmNow(), lead = 0.2;
@@ -328,6 +332,7 @@ const Sleep = {
     if (old) URL.revokeObjectURL(old);
     this.clip = { url, lead, marks: p.marks };
     this.onItem && this.onItem(item);
+    try { if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: item.text.length > 48 ? item.text.slice(0, 48) + "…" : item.text, artist: this.o.bike ? "🚲 Dit Dah Dojo" : "🌙 Dit Dah Dojo" }); } catch {}
     let done = false;
     const after = () => { if (done || sid !== this.sid) return; done = true; clearTimeout(this.waitT); this.afterMorse(item); };
     el.onended = after;
@@ -347,6 +352,34 @@ const Sleep = {
     } else gap();
   },
 
+  // v1.20 (car): replay a sentence. Pressed during the first 1.5 s of a sentence it goes back one
+  // more, like ⏮ on a music player; otherwise it starts this one again (or the one that just ended).
+  repeat(skip = false) {
+    if (!this.on || !this.cur || Date.now() < this.morseAt) return false;
+    const el = Sound.slEl, c = this.clip;
+    const playing = c && el.dataset.url === c.url && !el.ended && !el.paused;
+    const item = skip ? null : playing && el.currentTime - c.lead < 1.5 && this.prev ? this.prev : this.cur;
+    this.sid++; // the old sentence's "ended" and backup timers no longer count
+    clearTimeout(this.waitT);
+    try { el.onended = null; el.pause(); } catch {}
+    window.speechSynthesis?.cancel();
+    if (item) { this.queue.unshift(item); this.cur = null; } // a replay doesn't push the real previous sentence out of reach
+    if (this.paused) { this.pause(false); this.onPause && this.onPause(); }
+    this.next();
+    return true;
+  },
+
+  // steering wheel, CarPlay, lock screen and headphone buttons
+  remote(on) {
+    if (!("mediaSession" in navigator)) return;
+    const ms = navigator.mediaSession, h = on ? {
+      previoustrack: () => this.repeat(), seekbackward: () => this.repeat(), nexttrack: () => this.repeat(true), seekforward: () => this.repeat(true),
+      play: () => { this.pause(false); this.onPause && this.onPause(); }, pause: () => { this.pause(true); this.onPause && this.onPause(); },
+      stop: () => this.stop(false),
+    } : {};
+    for (const a of ["previoustrack", "seekbackward", "nexttrack", "seekforward", "play", "pause", "stop"]) { try { ms.setActionHandler(a, h[a] || null); } catch {} }
+  },
+
   pause(p) {
     this.paused = p;
     if (p) {
@@ -361,6 +394,7 @@ const Sleep = {
     [this.endTimer, this.primerTimer, this.waitT, this.fadeT].forEach(clearTimeout); clearInterval(this.minuteTimer);
     for (const el of [Sound.bgEl, Sound.slEl]) { try { el.onended = null; el.pause(); } catch {} }
     window.speechSynthesis?.cancel();
+    this.remote(false);
     this.bed = null;
     this.onStop && this.onStop(timerEnded);
     save();
@@ -422,7 +456,7 @@ const Sleep = {
   };
   const fmt = (ms) => { const m = Math.max(0, Math.ceil(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m} min`; };
   // text size: steps of the Morse letters, remembered between sessions
-  const ZOOM = [1, 1.35, 1.8, 2.4, 3.1, 4];
+  const ZOOM = [1, 1.35, 1.8, 2.4, 3.1, 4, 5.2];
   const applyLook = () => {
     S.sleep.zoom = Math.max(0, Math.min(ZOOM.length - 1, S.sleep.zoom | 0));
     night.style.setProperty("--nz", ZOOM[S.sleep.zoom]);
@@ -430,6 +464,9 @@ const Sleep = {
     night.classList.toggle("bright", !!S.sleep.bright);
     $("#nBright").classList.toggle("on", !!S.sleep.bright);
     $("#nSizeVal").textContent = `${S.sleep.zoom + 1}/${ZOOM.length}`;
+    night.classList.toggle("one", !!S.sleep.one);
+    $("#nOne").classList.toggle("on", !!S.sleep.one);
+    $("#nText").classList.toggle("hidden", !!S.sleep.one); $("#nBig").classList.toggle("hidden", !S.sleep.one);
     $("#nSmaller").disabled = S.sleep.zoom === 0;
     $("#nBigger").disabled = S.sleep.zoom === ZOOM.length - 1;
   };
@@ -438,6 +475,7 @@ const Sleep = {
   });
   sizeBtn("#nSmaller", -1); sizeBtn("#nBigger", 1);
   $("#nBright").addEventListener("click", (e) => { e.stopPropagation(); S.sleep.bright = !S.sleep.bright; applyLook(); save(); fx("tick"); });
+  $("#nOne").addEventListener("click", (e) => { e.stopPropagation(); S.sleep.one = !S.sleep.one; applyLook(); save(); fx("tick"); render(); });
   applyLook();
   // text sync: letters earlier or later, in 0.1 s steps, remembered
   const showSync = () => { $("#nSyncVal").textContent = S.sleep.sync >= 0 ? `letters ${S.sleep.sync.toFixed(1)} s ahead` : `letters ${(-S.sleep.sync).toFixed(1)} s behind`; };
@@ -465,6 +503,7 @@ const Sleep = {
       if (key === shown) return;
       shown = key;
       const toks = tokenize(Sleep.cur?.text || "");
+      if (S.sleep.one) { renderBig(toks, k); return; }
       const box = $("#nText");
       box.innerHTML = toks.map((x, i) => `<span class="${i < k ? "d" : i === k ? "c" : ""}">${x === " " ? " " : escapeHtml(x)}</span>`).join("");
       // big text overflows: keep the letter being sent in view
@@ -474,7 +513,18 @@ const Sleep = {
         if (c && box.scrollHeight > box.clientHeight) box.scrollTop = c.offsetTop - box.offsetTop - box.clientHeight / 3;
         else if (k < 0) box.scrollTop = 0;
       }
-    } else { shown = ""; $("#nText").textContent = ""; }
+    } else { shown = ""; $("#nText").textContent = ""; $("#nBigChar").textContent = ""; $("#nBigWord").textContent = ""; }
+  };
+  // v1.20 (car): the letter being sent, as big as the screen allows, and its word underneath.
+  // Same play-position sync as the sentence view (markNow), so it doesn't lag.
+  const renderBig = (toks, k) => {
+    const t = k >= 0 ? toks[k] : "";
+    $("#nBigChar").textContent = t && t !== " " ? (t.startsWith("<") ? t.slice(1, -1) : t) : "";
+    let a = k, b = k;
+    if (k < 0 || toks[k] === " ") { $("#nBigWord").textContent = ""; return; }
+    while (a > 0 && toks[a - 1] !== " ") a--;
+    while (b < toks.length - 1 && toks[b + 1] !== " ") b++;
+    $("#nBigWord").innerHTML = toks.slice(a, b + 1).map((x, i) => `<span class="${a + i < k ? "d" : a + i === k ? "c" : ""}">${escapeHtml(x)}</span>`).join("");
   };
   const textLoop = () => { if (!Sleep.on) return; if (!document.hidden) renderText(); requestAnimationFrame(textLoop); };
   Sleep.onItem = () => render();
@@ -485,6 +535,8 @@ const Sleep = {
     toast(timerEnded ? `😴 Sleep timer done. ${mins} min of dreamy Morse. 73!` : `🌙 Session ended after ${mins} min`, 3500);
     checkBadges(); renderHeader(); flushCelebrations();
   };
+  Sleep.onPause = () => { $("#nPause").textContent = Sleep.paused ? "▶" : "⏸"; render(); };
+  $("#nRepeat").addEventListener("click", (e) => { e.stopPropagation(); buzz(); if (Sleep.repeat()) toast("🔁 Again", 900); });
   const go = (opts) => {
     Sound.stop(); buzz();
     Sleep.start(opts);

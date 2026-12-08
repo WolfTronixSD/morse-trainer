@@ -10,6 +10,7 @@ Open it in Safari, tap **Share → Add to Home Screen**, and it runs full screen
 - 👁️ Signal display: oscilloscope, flashing signal lamp, paper tape, waterfall or ripples in any color, plus a full-screen flash and a light-only mode for reading Morse by eye
 - 🎙️ Mic decoder: hold the phone near a rig or speaker and it decodes the Morse it hears
 - 🐺 Wolf mascot (tap it) and haptic feedback on iPhone (iOS 18+) and Android
+- 🚗 Bike ride in the car: one giant letter on the night screen, 🔁 Repeat, and ⏮ / ⏭ on the steering wheel or CarPlay repeat or skip a sentence
 - 🌙 Sleep mode (Start up top, everything else folded under Customise): easy news, Wikipedia or bedtime fables in slow Morse with a sleep timer and fade out, an optional binaural relax primer (alpha, theta, delta), ocean, rain, fire or space sounds, and a dark night screen
 - 📖 Chart and refresher guide (on the Me tab): letters, numbers, prosigns (VVV, BT, BK, KN, AR, SK…), ham lingo, Q codes and annotated sample QSOs
 - 🔦 Phone flashlight blinks along with the Morse (Android Chrome; iPhone browsers do not allow it)
