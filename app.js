@@ -7,11 +7,11 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /* ---------- saved state ---------- */
 const KEY = "ditdahdojo-v1";
 const DEFAULTS = {
-  set: { wpm: 20, fw: 20, tone: 600, vol: 100, qrn: 0, qsb: false, sfx: true, speak: false, vvv: true, haptic: true, theme: "neon", viz: "scope", vizColor: "", vizFlash: false, flashCap: true, vizMute: false },
+  set: { wpm: 20, fw: 20, tone: 600, vol: 100, qrn: 0, qsb: false, sfx: true, speak: false, vvv: true, haptic: true, theme: "neon", viz: "scope", vizColor: "", vizFlash: false, flashCap: true, vizMute: false, goal: 0, autoStep: true },
   copy: { mode: "groups", chars: "letters", koch: 2, size: 5, count: 10, custom: "CQ CQ DE DL1ABC K" },
   games: { rxSet: "letters", spSet: "calls" },
   xp: 0, streak: 0, lastDay: "",
-  stats: { sessions: 0, chars: 0, perfect: 0, qsos: 0, qsoPerfect: 0, sends: 0, history: [], rxBest: 0, spBest: 0, maxWpm: 0, chr: {} },
+  stats: { sessions: 0, chars: 0, perfect: 0, qsos: 0, qsoPerfect: 0, sends: 0, history: [], rxBest: 0, spBest: 0, maxWpm: 0, chr: {}, speedLog: [], goalHits: 0 },
   badges: {},
   ui: {}, // last tab, QSO type, game, key type, chart page and mic settings
 };
@@ -177,6 +177,7 @@ const BADGES = [
   { id: "streak3", i: "🔥", n: "On Fire", d: "3 day streak", ok: () => S.streak >= 3 },
   { id: "streak7", i: "🌋", n: "Volcano", d: "7 day streak", ok: () => S.streak >= 7 },
   { id: "owl", i: "🦉", n: "Night Owl", d: "Practice after midnight", ok: () => { const h = new Date().getHours(); return h >= 0 && h < 4 && S.stats.sessions > 0; } },
+  { id: "goal", i: "🎯", n: "Goal Getter", d: "Reach your speed goal", ok: () => S.stats.goalHits >= 1 },
   { id: "koch", i: "🎓", n: "Koch Graduate", d: "Learn every Koch character", ok: () => S.copy.koch >= KOCH.length },
   { id: "lvl5", i: "⭐", n: "Rising Star", d: "Reach level 5", ok: () => levelOf(S.xp) >= 5 },
   { id: "lvl10", i: "🌟", n: "Legend", d: "Reach level 10", ok: () => levelOf(S.xp) >= 10 },
@@ -293,6 +294,58 @@ function renderWeak() {
 }
 $("#weakList").addEventListener("click", (e) => { const b = e.target.closest("[data-play]"); if (b) Sound.play(b.dataset.play); });
 
+/* ---------- speed goal ---------- */
+const effWpm = () => Math.min(S.set.fw, S.set.wpm);
+// after every scored copy: log the speed for the chart, then step toward the goal
+function stepSpeed(pct) {
+  const s = S.set, st = S.stats;
+  st.speedLog = [...(st.speedLog || []), [Date.now(), effWpm(), s.wpm, pct]].slice(-80);
+  if (!s.goal || !s.autoStep || effWpm() >= s.goal) return;
+  if (pct >= 90) {
+    S.ui.lowRun = 0;
+    if (s.fw < s.wpm) s.fw++; else { s.wpm++; s.fw = s.wpm; } // spacing first, then the letters
+    syncSettings();
+    if (effWpm() >= s.goal) {
+      st.goalHits++;
+      celebrate(() => { fx("level"); Confetti(160, "🎯"); toast(`🎯 GOAL! You copy at ${s.goal} WPM now. Set a new one on Me.`, 3600); }, 1500);
+    } else setTimeout(() => toast(`📈 Up to ${effWpm()} WPM · ${s.goal - effWpm()} to your goal`, 2200), 1500);
+  } else if (pct < 60) {
+    S.ui.lowRun = (S.ui.lowRun || 0) + 1;
+    if (S.ui.lowRun >= 2 && s.fw > 5) {
+      S.ui.lowRun = 0; s.fw--; syncSettings();
+      setTimeout(() => toast(`🐢 Back to ${effWpm()} WPM for a bit. You'll get it!`, 2200), 1500);
+    }
+  } else S.ui.lowRun = 0;
+}
+function renderGoal() {
+  const s = S.set, log = S.stats.speedLog || [];
+  $("#goalSum").innerHTML = s.goal
+    ? (effWpm() >= s.goal ? `🏆 Goal reached: <b>${s.goal} WPM</b>. Time for a faster one?` : `Now <b>${effWpm()} WPM</b> · goal <b>${s.goal} WPM</b> · ${s.goal - effWpm()} to go${s.autoStep ? "" : " (stepping up is off)"}`)
+    : `No goal yet. Pick one and every good copy brings you a step closer.`;
+  $("#goalSet").textContent = s.goal ? "🎯 Change my goal" : "🎯 Set my goal";
+  const c = $("#speedChart"), dpr = devicePixelRatio, w = (c.width = c.clientWidth * dpr), h = (c.height = 140 * dpr), x = c.getContext("2d");
+  const css = getComputedStyle(document.body), accent = css.getPropertyValue("--accent").trim(), muted = css.getPropertyValue("--muted").trim(), warn = css.getPropertyValue("--warn").trim();
+  x.clearRect(0, 0, w, h);
+  if (log.length < 2) { x.fillStyle = muted; x.font = `${13 * dpr}px sans-serif`; x.textAlign = "center"; x.fillText("Check a few copies to see your speed climb", w / 2, h / 2); return; }
+  const vals = log.flatMap((r) => [r[1], r[2]]).concat(s.goal ? [s.goal] : []);
+  const lo = Math.max(0, Math.min(...vals) - 2), hi = Math.max(...vals) + 2, L = 26 * dpr, T = 8 * dpr, B = 8 * dpr;
+  const X = (i) => L + (i / (log.length - 1)) * (w - L - 6 * dpr), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
+  x.font = `${11 * dpr}px sans-serif`; x.fillStyle = muted; x.textAlign = "right"; x.textBaseline = "middle";
+  for (const v of [lo, Math.round((lo + hi) / 2), hi]) x.fillText(Math.round(v), L - 5 * dpr, Y(v));
+  if (s.goal) { // goal line
+    x.strokeStyle = warn; x.setLineDash([6 * dpr, 5 * dpr]); x.lineWidth = 1.5 * dpr;
+    x.beginPath(); x.moveTo(L, Y(s.goal)); x.lineTo(w, Y(s.goal)); x.stroke(); x.setLineDash([]);
+    x.fillStyle = warn; x.textAlign = "left"; x.textBaseline = "bottom"; x.fillText(`🎯 ${s.goal}`, L + 4 * dpr, Y(s.goal) - 2 * dpr);
+  }
+  const line = (k, col, wd, alpha) => {
+    x.globalAlpha = alpha; x.strokeStyle = col; x.lineWidth = wd * dpr; x.lineJoin = "round";
+    x.beginPath(); log.forEach((r, i) => (i ? x.lineTo : x.moveTo).call(x, X(i), Y(r[k]))); x.stroke(); x.globalAlpha = 1;
+  };
+  line(2, muted, 1.5, 0.6); // character speed
+  line(1, accent, 3, 1); // effective speed
+  log.forEach((r, i) => { if (r[3] >= 90) { x.fillStyle = accent; x.beginPath(); x.arc(X(i), Y(r[1]), 3 * dpr, 0, 7); x.fill(); } });
+}
+
 /* ---------- COPY tab ---------- */
 let copyText = "", copyScored = "";
 function newCopyText() {
@@ -388,6 +441,7 @@ function scoreCopy() {
   noteAlign(ops);
   st.sessions++; st.chars += right; if (pct === 100) st.perfect++;
   if (pct >= 90) st.maxWpm = Math.max(st.maxWpm, S.set.wpm);
+  stepSpeed(pct);
   st.history = [...st.history, pct].slice(-20);
   if (S.copy.mode === "groups" && S.copy.chars === "koch" && pct >= 90 && S.copy.koch < KOCH.length) {
     S.copy.koch++; syncCopyUi();
@@ -749,7 +803,7 @@ function renderMe() {
   $("#stats").innerHTML = [["⭐", S.xp, "Total XP"], ["🔥", S.streak, "Day streak"], ["🎧", st.sessions, "Copies"], ["🔤", st.chars, "Chars copied"], ["🎯", avg + "%", "Avg accuracy"],
     ["🚀", st.maxWpm || "—", "Top WPM 90%+"], ["📻", st.qsos, "QSO quizzes"], ["⚡", st.rxBest, "Reflex streak"], ["🏁", st.spBest, "Sprint record"]]
     .map(([i, v, n]) => `<div><b>${i} ${v}</b><small>${n}</small></div>`).join("");
-  renderWeak();
+  renderWeak(); renderGoal();
   $("#badges").innerHTML = BADGES.map((b) => `<div class="badge ${S.badges[b.id] ? "" : "locked"}"><i>${b.i}</i><b>${b.n}</b><small>${b.d}</small></div>`).join("");
   $("#joke").textContent = "😄 " + pick(JOKES);
   // accuracy bars
@@ -766,6 +820,7 @@ function renderMe() {
     x.fill();
   });
 }
+$("#goalSet").addEventListener("click", () => { openSheet(); setTimeout(() => $("#goal").scrollIntoView({ block: "center" }), 120); });
 $("#weakDrill").addEventListener("click", () => {
   Object.assign(S.copy, { mode: "groups", chars: "weak" }); save(); syncCopyUi(); newCopyText();
   $('.tabs button[data-tab="copy"]').click();
@@ -870,6 +925,7 @@ function openSheet() {
 }
 function closeSheet() {
   const sh = $("#sheet"); if (!sh.classList.contains("open")) return;
+  if ($("#tab-me").classList.contains("active") && meView === "progress") renderGoal();
   sh.classList.remove("open"); sh.inert = true; $("#sheetBack").classList.add("hidden"); $("#speedChip").focus({ preventScroll: true });
 }
 $("#speedChip").addEventListener("click", openSheet);
@@ -881,7 +937,8 @@ $("#sheetDone").addEventListener("click", closeSheet);
 function syncSettings() {
   const s = S.set;
   for (const [id, v] of [["wpm", s.wpm], ["fw", s.fw], ["tone", s.tone], ["vol", s.vol], ["qrn", s.qrn]]) { $("#" + id).value = v; $(`#${id === "vol" ? "vol" : id}Val`).textContent = v; }
-  for (const id of ["qsb", "sfx", "speak", "vvv", "haptic"]) $("#" + id).checked = s[id];
+  for (const id of ["qsb", "sfx", "speak", "vvv", "haptic", "autoStep"]) $("#" + id).checked = s[id];
+  $("#goal").value = s.goal || 4; $("#goalVal").textContent = s.goal ? `${s.goal} WPM` : "off";
   $$("#themes button").forEach((b) => b.classList.toggle("on", b.dataset.v === s.theme));
   document.body.dataset.theme = s.theme;
   $('meta[name="theme-color"]').content = { neon: "#0b0820", tube: "#140904", ocean: "#021022", candy: "#2a0630" }[s.theme] || "#0b0820";
@@ -898,6 +955,10 @@ for (const id of ["wpm", "fw", "tone", "vol", "qrn"]) {
     syncSettings(); save();
   });
 }
+$("#goal").addEventListener("input", (e) => {
+  const v = +e.target.value; S.set.goal = v < 5 ? 0 : v; S.ui.lowRun = 0; syncSettings(); save();
+});
+$("#autoStep").addEventListener("change", (e) => { S.set.autoStep = e.target.checked; save(); });
 $("#tone").addEventListener("change", () => Sound.play("E", { wpm: 15 }));
 $("#wpm").addEventListener("change", () => Sound.play("PARIS"));
 for (const id of ["qsb", "sfx", "speak", "vvv", "haptic"]) $("#" + id).addEventListener("change", (e) => { S.set[id] = e.target.checked; save(); syncSettings(); if (id === "speak" && e.target.checked) { S.set.speak = true; speak("Robot announcer online. Seventy three!"); } if (id === "haptic" && e.target.checked) buzz(2); });

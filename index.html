@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=1.15.0">
+<link rel="stylesheet" href="style.css?v=1.16.0">
 </head>
 <body data-theme="neon">
 <canvas id="confetti"></canvas>
@@ -78,7 +78,8 @@
         <p><b>Groups</b>: random letters (5 per group, change it with the slider) in blocks, the classic drill. <b>Words</b>: common words and ham words. <b>Callsigns</b>: random calls like a pileup. <b>My text</b>: plays whatever you type.</p>
         <p><b>How to drill</b>: tap ▶, write what you hear in the box (skip what you miss, don't stop), then ✅ Check. Green = right, red = wrong, grey = missed. 🐢 🐇 change the speed. VVV and BT at the start is the usual "tuning up" call, turn it off in settings.</p>
         <p><b>🎯 My weak ones</b>: the wolf keeps track of every character you miss in Copy, Reflex and Call Sprint, and these groups bring up your weakest ones much more often. As you get them right they fade out of the drill.</p>
-        <p><b>Farnsworth</b> (tap the WPM button at the top): letters stay at full speed but with extra space between them. Lower the second speed to give your brain time while keeping the sound of each letter fast.</p></details>
+        <p><b>Farnsworth</b> (tap the WPM button at the top): letters stay at full speed but with extra space between them. Lower the second speed to give your brain time while keeping the sound of each letter fast.</p>
+        <p><b>🎯 Speed goal</b> (same place): pick the speed you're aiming for. Each copy you score 90% or better on adds 1 WPM to the effective speed (the spacing shrinks first, then the letters get faster), two copies under 60% in a row take 1 WPM back. Me shows the climb as a chart.</p></details>
     </div>
 
     <div class="player card" id="copyPlayer">
@@ -384,6 +385,13 @@
       <h3>📈 Copy accuracy (last 20)</h3>
       <canvas id="histo" height="120"></canvas>
     </div>
+    <div class="card" id="goalCard">
+      <h3>🎯 Speed goal</h3>
+      <p class="goal-sum" id="goalSum"></p>
+      <canvas id="speedChart" height="140"></canvas>
+      <p class="hint">Bright line: effective speed, a dot for each 90%+ copy. Thin line: letter speed.</p>
+      <button class="ghost" id="goalSet">🎯 Set my goal</button>
+    </div>
     <div class="card" id="weakCard">
       <h3>🎯 Weak letters</h3>
       <div class="weak-list" id="weakList"></div>
@@ -401,7 +409,7 @@
     <button class="big" id="shareApp2">📤 Share Dit Dah Dojo with a friend</button>
     <button class="ghost danger" id="resetAll">🗑️ Reset progress</button>
     </div>
-    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.15.0 · 73 de Dit Dah Dojo</p>
+    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.16.0 · 73 de Dit Dah Dojo</p>
   </section>
 </main>
 
@@ -413,6 +421,10 @@
     <h3>🎛️ Sound &amp; speed</h3>
     <div class="row"><label class="lbl">Character speed <b id="wpmVal">20</b> WPM</label><input type="range" id="wpm" min="5" max="50" value="20"></div>
     <div class="row"><label class="lbl">Effective speed (Farnsworth) <b id="fwVal">20</b> WPM</label><input type="range" id="fw" min="5" max="50" value="20"></div>
+    <div class="goal-box">
+      <div class="row"><label class="lbl">🎯 Speed goal (effective) <b id="goalVal">off</b></label><input type="range" id="goal" min="4" max="50" value="4"></div>
+      <div class="toggles"><label><input type="checkbox" id="autoStep" checked> 📈 Step up by itself: 90%+ on a copy adds 1 WPM until the goal</label></div>
+    </div>
     <div class="row"><label class="lbl">Tone <b id="toneVal">600</b> Hz</label><input type="range" id="tone" min="300" max="1000" step="10" value="600"></div>
     <div class="row"><label class="lbl">Volume <b id="volVal">100</b>% · above 100 is boost 🔊</label><input type="range" id="vol" min="0" max="200" step="5" value="100"></div>
     <div class="row"><label class="lbl">Band noise (QRN) <b id="qrnVal">0</b>%</label><input type="range" id="qrn" min="0" max="100" value="0"></div>
@@ -466,12 +478,12 @@
   <button data-tab="me"><i>🏆</i>Me</button>
 </nav>
 
-<script src="morse.js?v=1.15.0"></script>
-<script src="dsp.js?v=1.15.0"></script>
-<script src="decoder.js?v=1.15.0"></script>
-<script src="lingo.js?v=1.15.0"></script>
-<script src="app.js?v=1.15.0"></script>
-<script src="viz.js?v=1.15.0"></script>
-<script src="sleep.js?v=1.15.0"></script>
+<script src="morse.js?v=1.16.0"></script>
+<script src="dsp.js?v=1.16.0"></script>
+<script src="decoder.js?v=1.16.0"></script>
+<script src="lingo.js?v=1.16.0"></script>
+<script src="app.js?v=1.16.0"></script>
+<script src="viz.js?v=1.16.0"></script>
+<script src="sleep.js?v=1.16.0"></script>
 </body>
 </html>
