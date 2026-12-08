@@ -619,7 +619,7 @@ function bandUi() { for (const id of ["#spBand", "#qsoBand"]) $$(id + " button")
 for (const id of ["#spBand", "#qsoBand"]) seg(id, (v) => {
   S.games.band[v] = !S.games.band[v]; save(); bandUi();
   if (id === "#qsoBand" && qsoPlayer.isPlaying()) { qsoPlayer.stop(); qsoPlayer.play(); }
-  const n = bandOn(true).length;
+  const n = bandOn(id === "#spBand").length; // Pileup only counts in the sprint
   toast(S.games.band[v] ? { qrm: "📻 QRM on: other stations nearby", qsb: "🌊 Deep fading on", pile: "👥 Pileup on: copy the steady one on your tone" }[v] : "📡 " + (n ? `${n} band effect${n > 1 ? "s" : ""} left on` : "Clean band"), 1600);
 });
 function spPlay() { Sound.play(SP.call, { wpm: SP.wpm, fw: SP.wpm, band: { qrm: S.games.band.qrm, qsb: S.games.band.qsb, pile: S.games.band.pile }, onTone: (on) => $("#spLed").classList.toggle("on", on) }); }
@@ -840,21 +840,21 @@ function renderBackup() {
   $("#backupWhen").textContent = t ? `Last backup: ${days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`}${days >= 14 ? " · time for a fresh one" : ""}` : "No backup yet.";
 }
 async function backupSave() {
-  S.ui.lastBackup = Date.now(); save();
   const body = JSON.stringify({ kind: BACKUP_KIND, v: 1, at: new Date().toISOString(), level: levelOf(S.xp), data: S }, null, 1);
+  const done = () => { S.ui.lastBackup = Date.now(); save(); renderBackup(); }; // v1.20.1: only once the file is on its way
   const name = `ditdahdojo-backup-${today()}.json`;
   try {
     const file = new File([body], name, { type: "application/json" });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({ files: [file], title: "Dit Dah Dojo backup" });
-      toast("💾 Backup ready. Pick Save to Files to keep it.", 2600); renderBackup(); return;
+      toast("💾 Backup ready. Pick Save to Files to keep it.", 2600); done(); return;
     }
-  } catch (e) { if (e && e.name === "AbortError") { renderBackup(); return; } }
+  } catch (e) { if (e && e.name === "AbortError") return; } // closed the share sheet: no backup made
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([body], { type: "application/json" })); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  toast("💾 Backup saved to your downloads", 2400); renderBackup();
+  toast("💾 Backup saved to your downloads", 2400); done();
 }
 function backupRestore(text) {
   let b;
@@ -880,7 +880,7 @@ $("#settingsHere").innerHTML = `<button class="big" id="openSettings">🎛️ Sp
 $("#openSettings").addEventListener("click", () => openSheet());
 $("#resetAll").addEventListener("click", () => {
   if (!confirm("Reset all XP, stats and badges? Your settings stay.")) return;
-  const keep = { set: S.set, sleep: S.sleep, ui: S.ui };
+  const keep = { set: S.set, sleep: S.sleep, ui: S.ui, games: S.games }; // game sets and band toggles are settings too
   S = { ...JSON.parse(JSON.stringify(DEFAULTS)), ...keep }; S.stats.sleepMin = 0; save(); renderHeader(); renderMe(); syncCopyUi(); toast("🧹 Fresh start. Every legend was a lid once!");
 });
 
@@ -990,6 +990,7 @@ function syncSettings() {
   for (const [id, v] of [["wpm", s.wpm], ["fw", s.fw], ["tone", s.tone], ["vol", s.vol], ["qrn", s.qrn]]) { $("#" + id).value = v; $(`#${id === "vol" ? "vol" : id}Val`).textContent = v; }
   for (const id of ["qsb", "sfx", "speak", "vvv", "haptic", "autoStep"]) $("#" + id).checked = s[id];
   $("#goal").value = s.goal || 4; $("#goalVal").textContent = s.goal ? `${s.goal} WPM` : "off";
+  $("#goal").setAttribute("aria-valuetext", s.goal ? `${s.goal} WPM` : "off"); // VoiceOver: "off", not "4"
   $$("#themes button").forEach((b) => b.classList.toggle("on", b.dataset.v === s.theme));
   document.body.dataset.theme = s.theme;
   $('meta[name="theme-color"]').content = { neon: "#0b0820", tube: "#140904", ocean: "#021022", candy: "#2a0630" }[s.theme] || "#0b0820";
@@ -1110,7 +1111,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
   }
   // selected state for buttons that only show it with color
   const pressed = () => {
-    $$(".seg button[data-v], .pills button[data-v]").forEach((b) => b.setAttribute("aria-pressed", b.classList.contains("on")));
+    $$(".seg button[data-v], .pills button[data-v], .swatches button[data-v]").forEach((b) => b.setAttribute("aria-pressed", b.classList.contains("on")));
     $$(".tabs button").forEach((b) => b.toggleAttribute("aria-current", b.classList.contains("on")));
     $("#streak").setAttribute("aria-label", `Daily streak ${S.streak} days`);
   };

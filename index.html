@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=1.20.0">
+<link rel="stylesheet" href="style.css?v=1.20.1">
 </head>
 <body data-theme="neon">
 <canvas id="confetti"></canvas>
@@ -304,7 +304,7 @@
           <button data-v="qso">💬 QSOs</button>
           <button data-v="custom">✍️ My text</button>
         </div>
-        <div class="row hidden" id="slCustomRow"><textarea id="slCustom" rows="4" placeholder="Paste any text you like…"></textarea></div>
+        <div class="row hidden" id="slCustomRow"><textarea id="slCustom" aria-label="Your own text for sleep Morse" rows="4" placeholder="Paste any text you like…"></textarea></div>
         <label class="lbl">Text style</label>
         <div class="pills" id="slLevel">
           <button data-v="true">🐣 Easy (letters only)</button>
@@ -382,7 +382,7 @@
           <button data-v="q">❓ Q codes</button>
           <button data-v="qso">📻 Sample QSOs</button>
         </div>
-        <div class="row hidden" id="chartFilterRow"><input type="text" id="chartFilter" placeholder="🔍 Search, e.g. QSY or weather" autocomplete="off" autocapitalize="characters"></div>
+        <div class="row hidden" id="chartFilterRow"><input type="text" id="chartFilter" aria-label="Search the guide" placeholder="🔍 Search, e.g. QSY or weather" autocomplete="off" autocapitalize="characters"></div>
         <div class="chart" id="chart"></div>
       </div>
     </div>
@@ -433,7 +433,7 @@
     <button class="big" id="shareApp2">📤 Share Dit Dah Dojo with a friend</button>
     <button class="ghost danger" id="resetAll">🗑️ Reset progress</button>
     </div>
-    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.20.0 · 73 de Dit Dah Dojo</p>
+    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.20.1 · 73 de Dit Dah Dojo</p>
   </section>
 </main>
 
@@ -503,12 +503,12 @@
   <button data-tab="me"><i>🏆</i>Me</button>
 </nav>
 
-<script src="morse.js?v=1.20.0"></script>
-<script src="dsp.js?v=1.20.0"></script>
-<script src="decoder.js?v=1.20.0"></script>
-<script src="lingo.js?v=1.20.0"></script>
-<script src="app.js?v=1.20.0"></script>
-<script src="viz.js?v=1.20.0"></script>
-<script src="sleep.js?v=1.20.0"></script>
+<script src="morse.js?v=1.20.1"></script>
+<script src="dsp.js?v=1.20.1"></script>
+<script src="decoder.js?v=1.20.1"></script>
+<script src="lingo.js?v=1.20.1"></script>
+<script src="app.js?v=1.20.1"></script>
+<script src="viz.js?v=1.20.1"></script>
+<script src="sleep.js?v=1.20.1"></script>
 </body>
 </html>

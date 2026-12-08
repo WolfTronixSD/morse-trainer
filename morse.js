@@ -458,7 +458,7 @@ function makeQso(kind = "rag") {
 }
 
 function qsoQuiz(f) {
-  const opts = (right, pool) => shuffle([right, ...shuffle(pool.filter((x) => x !== right)).slice(0, 3)]);
+  const opts = (right, pool) => shuffle([right, ...shuffle([...new Set(pool)].filter((x) => x !== right)).slice(0, 3)]); // no answer twice
   const fakeCalls = () => [f.a.call, f.b.call, callsign(), callsign(), callsign()];
   const q = [];
   if (f.kind === "contest") {

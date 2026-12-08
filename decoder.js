@@ -133,6 +133,7 @@ class MorseCore {
         this.pend = null;
         if (at - p.end < this.mergeWin() && this.valley > p.plat - this.mergeDb) {
           this.key = true; this.edgeT = p.start; this.space = p.space; this.spaceStart = p.spaceStart;
+          this.cb.tone && this.cb.tone(true); // the lamp comes back on too
           return; // the tone never really stopped
         }
         if (!this.commit(p)) this.edgeT = p.spaceStart;

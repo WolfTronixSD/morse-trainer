@@ -330,7 +330,7 @@ const Sleep = {
     const el = Sound.slEl, url = wavUrl(x), old = el.dataset.url;
     el.src = url; el.dataset.url = url;
     if (old) URL.revokeObjectURL(old);
-    this.clip = { url, lead, marks: p.marks };
+    this.clip = { url, lead, marks: p.marks, total: lead + p.total };
     this.onItem && this.onItem(item);
     try { if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: item.text.length > 48 ? item.text.slice(0, 48) + "…" : item.text, artist: this.o.bike ? "🚲 Dit Dah Dojo" : "🌙 Dit Dah Dojo" }); } catch {}
     let done = false;
@@ -342,7 +342,10 @@ const Sleep = {
 
   afterMorse(item) {
     if (!this.on) return;
-    const gap = () => { this.waitT = setTimeout(() => this.next(), 2500); };
+    // v1.20.1: a whisper that ends late (cut off by Repeat, Pause or Stop, or its 20 s backup)
+    // belongs to the old sentence and must not start a second chain of sentences
+    const sid = this.sid;
+    const gap = () => { if (!this.on || sid !== this.sid) return; this.waitT = setTimeout(() => this.next(), 2500); };
     if (this.o.echo && window.speechSynthesis) {
       const u = new SpeechSynthesisUtterance(item.say.toLowerCase());
       u.rate = 0.85; u.pitch = 0.9; u.volume = Math.max(0.05, this.fade()) * (this.o.vol / 100);
@@ -364,7 +367,7 @@ const Sleep = {
     try { el.onended = null; el.pause(); } catch {}
     window.speechSynthesis?.cancel();
     if (item) { this.queue.unshift(item); this.cur = null; } // a replay doesn't push the real previous sentence out of reach
-    if (this.paused) { this.pause(false); this.onPause && this.onPause(); }
+    if (this.paused) { this.paused = false; Sound.bgEl.play().catch(() => {}); this.onPause && this.onPause(); }
     this.next();
     return true;
   },
@@ -381,11 +384,28 @@ const Sleep = {
   },
 
   pause(p) {
+    if (!this.on || !!this.paused === p) return;
     this.paused = p;
     if (p) {
+      // v1.20.1: everything the cut-off sentence still had waiting (its end, the backup timer,
+      // the whisper) is called off; resume() picks it up again from the same spot
+      this.sid++; clearTimeout(this.waitT);
       try { Sound.bgEl.pause(); Sound.slEl.pause(); } catch {}
-      speechSynthesis?.cancel();
-    } else Sound.bgEl.play().catch(() => {});
+      window.speechSynthesis?.cancel();
+    } else { Sound.bgEl.play().catch(() => {}); this.resume(); }
+  },
+  // after ⏸ / ▶ (night screen, car or lock screen): finish the sentence that was cut off, or go on
+  resume() {
+    clearTimeout(this.waitT);
+    if (Date.now() < this.morseAt) return; // still in the primer: its own timer starts the Morse
+    const sid = this.sid, el = Sound.slEl, c = this.clip, item = this.cur;
+    if (item && c && el.dataset.url === c.url && !el.ended && el.currentTime > 0 && el.currentTime < c.total) {
+      let done = false;
+      const after = () => { if (done || sid !== this.sid) return; done = true; clearTimeout(this.waitT); this.afterMorse(item); };
+      el.onended = after;
+      el.play().catch(() => {});
+      this.waitT = setTimeout(after, (c.total - el.currentTime + 4) * 1000);
+    } else this.next();
   },
 
   stop(timerEnded) {
@@ -529,7 +549,7 @@ const Sleep = {
   const textLoop = () => { if (!Sleep.on) return; if (!document.hidden) renderText(); requestAnimationFrame(textLoop); };
   Sleep.onItem = () => render();
   Sleep.onStop = (timerEnded) => {
-    clearInterval(tick); night.classList.add("hidden"); document.body.classList.remove("sleeping");
+    clearInterval(tick); night.classList.add("hidden"); document.body.classList.remove("sleeping"); behind(false);
     try { lock && lock.release(); } catch {}
     const mins = Math.round((Date.now() - Sleep.startedAt) / 60000);
     toast(timerEnded ? `😴 Sleep timer done. ${mins} min of dreamy Morse. 73!` : `🌙 Session ended after ${mins} min`, 3500);
@@ -537,10 +557,12 @@ const Sleep = {
   };
   Sleep.onPause = () => { $("#nPause").textContent = Sleep.paused ? "▶" : "⏸"; render(); };
   $("#nRepeat").addEventListener("click", (e) => { e.stopPropagation(); buzz(); if (Sleep.repeat()) toast("🔁 Again", 900); });
+  // v1.20.1: while the night screen shows, VoiceOver and the keyboard can't wander into the app behind it
+  const behind = (off) => { for (const el of $$("body > header, body > main, body > nav, #installHint")) el.inert = off; };
   const go = (opts) => {
     Sound.stop(); buzz();
     Sleep.start(opts);
-    dim = false; night.classList.remove("dim", "hidden"); document.body.classList.add("sleeping");
+    dim = false; night.classList.remove("dim", "hidden"); document.body.classList.add("sleeping"); behind(true);
     $("#nPause").textContent = "⏸";
     wake(); render(); tick = setInterval(() => render(false), 250); requestAnimationFrame(textLoop);
   };

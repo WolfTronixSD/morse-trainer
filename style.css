@@ -381,3 +381,7 @@ button, a, summary, label, input { touch-action: manipulation; }
 .n-btns .n-repeat { font-size: 1.15rem; padding: 14px 22px; color: #c9c4ff; border-color: #4a4690; }
 #night.bright .n-btns .n-repeat { color: #fff; }
 .n-btns { flex-wrap: wrap; justify-content: center; }
+
+/* ---------- audit v1.20.1 ---------- */
+.pills button { min-width: 44px; }
+.foot a { display: inline-block; padding: 13px 4px; }
