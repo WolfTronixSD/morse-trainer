@@ -202,41 +202,85 @@ const Sound = {
       marks.push({ i, t: start, end: t });
       t += charGap;
     });
-    return { toks, tones, marks, total: t };
+    return { toks, tones, marks, total: t, wpm };
   },
 
-  // Morse clip: tone with 5 ms edges, optional fading (QSB) and band noise (QRN), then volume and limiter
-  render(p, lead) {
+  // Real-band fading: two slow waves, sometimes down to a whisper, never quite gone
+  deepFade() {
+    const R = WAV_RATE, p1 = Math.random() * 6, p2 = Math.random() * 6;
+    const w1 = ((0.08 + Math.random() * 0.15) * 2 * Math.PI) / R, w2 = ((0.4 + Math.random() * 0.5) * 2 * Math.PI) / R;
+    return (i) => Math.max(0.06, Math.min(1, 0.55 + 0.42 * Math.sin(p1 + i * w1) + 0.22 * Math.sin(p2 + i * w2)));
+  },
+  // adds one station's Morse to the clip: tones of plan p from sample `at`, at pitch f
+  addTones(x, p, at, f, amp, fade) {
+    const R = WAV_RATE, n = x.length, w = (2 * Math.PI * f) / R, r = 0.005 * R;
+    for (const s of p.tones) {
+      const a = at + Math.round(s.t * R), b = at + Math.round((s.t + s.d) * R);
+      if (b < 0) continue; if (a >= n) break;
+      for (let i = Math.max(0, a); i < b && i < n; i++) x[i] += Math.sin(w * i) * Math.min(1, (i - a) / r, (b - i) / r) * amp * (fade ? fade(i) : 1);
+    }
+  },
+  // Morse clip: tone with 5 ms edges, optional fading (QSB) and band noise (QRN), then volume and limiter.
+  // band (Call Sprint and QSOs): qrm = other stations near the frequency, qsb = deep fading,
+  // pile = other callers sending their calls on top of the one you have to copy
+  render(p, lead, band = {}) {
     const o = this.opts, R = WAV_RATE, n = Math.ceil((lead + p.total + 0.15) * R), x = new Float32Array(n);
     const rise = 0.005, w = (2 * Math.PI * o.tone) / R;
     const qsb = o.qsb && p.total > 1, ph = Math.random() * 6, qw = ((0.15 + Math.random() * 0.2) * 2 * Math.PI) / R;
+    const deep = band.qsb ? this.deepFade() : null;
     if (!o.mute) for (const s of p.tones) {
       const a = Math.round((lead + s.t) * R), b = Math.round((lead + s.t + s.d) * R), r = rise * R;
       // fading (QSB) only touches the tone, like the old gain node did
       const fade = qsb ? 0.55 + 0.45 * Math.sin(ph + (a - lead * R) * qw) : 1;
-      for (let i = a; i < b && i < n; i++) x[i] = Math.sin(w * i) * Math.min(1, (i - a) / r, (b - i) / r) * fade;
+      for (let i = a; i < b && i < n; i++) x[i] = Math.sin(w * i) * Math.min(1, (i - a) / r, (b - i) / r) * fade * (deep ? deep(i) : 1);
     }
-    if (o.qrn > 0) { // white noise through a 700 Hz bandpass (Q 0.8), fading in like before
+    if (!o.mute && (band.qrm || band.pile)) {
+      const wpm = p.wpm || this.opts.wpm, side = () => (Math.random() < 0.5 ? -1 : 1);
+      if (band.pile) { // 2 to 4 other callers, starting a moment before or after, a little off frequency
+        const k = 2 + rnd(3);
+        for (let j = 0; j < k; j++) {
+          const cw = Math.max(10, wpm + rnd(9) - 4), c = callsign();
+          const q = this.plan(Math.random() < 0.3 ? `${c} ${c}` : c, cw, cw);
+          const at = Math.round((lead + (Math.random() * 0.9 - 0.3) * Math.min(1.2, p.total)) * R);
+          this.addTones(x, q, at, o.tone + side() * (50 + rnd(260)), 0.3 + Math.random() * 0.5, Math.random() < 0.5 ? this.deepFade() : null);
+        }
+      }
+      if (band.qrm) { // one or two QSOs going on nearby, all the way through
+        const k = 1 + rnd(2);
+        for (let j = 0; j < k; j++) {
+          const f = o.tone + side() * (140 + rnd(330)), amp = 0.2 + Math.random() * 0.35, sw = 14 + rnd(16), fd = this.deepFade();
+          let t = -Math.random() * 3;
+          while ((t + lead) * R < n) {
+            const msg = pick([`CQ CQ DE ${callsign()} K`, `${callsign()} DE ${callsign()} 5NN TU`, `R R TNX FER QSO 73`, `QRZ? DE ${callsign()}`, `UR RST 579 579 BK`, `TEST ${callsign()}`]);
+            const q = this.plan(msg, sw, sw);
+            this.addTones(x, q, Math.round((lead + t) * R), f, amp, fd);
+            t += q.total + 0.6 + Math.random() * 2;
+          }
+        }
+      }
+    }
+    const qrn = Math.max(o.qrn, band.qrm || band.pile || band.qsb ? 0.12 : 0); // a real band always hisses a little
+    if (qrn > 0) { // white noise through a 700 Hz bandpass (Q 0.8), fading in like before
       const w0 = (2 * Math.PI * 700) / R, al = Math.sin(w0) / (2 * 0.8), a0 = 1 + al;
       const b0 = al / a0, b2 = -al / a0, a1 = (-2 * Math.cos(w0)) / a0, a2 = (1 - al) / a0;
       let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
       for (let i = 0; i < n; i++) {
         const v = Math.random() * 2 - 1, y = b0 * v + b2 * x2 - a1 * y1 - a2 * y2;
         x2 = x1; x1 = v; y2 = y1; y1 = y;
-        x[i] += y * o.qrn * 0.9 * (1 - Math.exp(-i / (0.1 * R))) * Math.min(1, (n - i) / (0.1 * R));
+        x[i] += y * qrn * 0.9 * (1 - Math.exp(-i / (0.1 * R))) * Math.min(1, (n - i) / (0.1 * R));
       }
     }
     for (let i = 0; i < n; i++) if (x[i]) x[i] = limit(x[i] * o.vol);
     return x;
   },
 
-  play(text, { wpm, fw, onChar, onEnd, onTone, onCancel } = {}) {
+  play(text, { wpm, fw, onChar, onEnd, onTone, onCancel, band } = {}) {
     this.stop();
     this.prime();
     this.idleClose(); // no live context next to the clip
     const o = this.opts, lead = 0.05;
     const p = this.plan(text, wpm || o.wpm, fw || Math.min(o.fw, wpm || o.wpm));
-    const x = this.render(p, lead), el = this.el;
+    const x = this.render(p, lead, band), el = this.el;
     const job = { p, alive: true, onCancel, onTone, url: wavUrl(x) };
     job.an = clipAnalyser(x, WAV_RATE, () => el.currentTime);
     this.current = job;

@@ -7,6 +7,8 @@
 //    marks, spaces by clustering the recent gaps, so echo (long marks, short spaces),
 //    sloppy fists, Farnsworth spacing and speed changes are all handled.
 // 4. A character that decodes to nothing is retried as two characters split at its widest gap.
+// 5. Echo (v1.18): reflections that turn a tone a few dB quieter, or punch a short dip into it,
+//    no longer cut one element into two or turn a dah into a dit.
 "use strict";
 
 const median = (a) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -39,14 +41,22 @@ function decodeChar(code, gaps) {
 }
 
 class MorseCore {
-  constructor(wpm = 20) { this.dt = 0.002; this.cb = {}; this.sens = 0.5; this.doff = 6; this.don = 7; this.reset(wpm); }
+  constructor(wpm = 20) {
+    this.dt = 0.002; this.cb = {}; this.sens = 0.5; this.doff = 6; this.don = 7;
+    // v1.18 echo handling (tuned on tools/decoder-bench): how fast the plateau eases down to a
+    // tone that reflections made quieter, and how far; how long and how deep a dip may be to
+    // still count as one element
+    this.platFollow = 0.01; this.followMax = 5; this.peak = -120;
+    this.mergeK = 0.4; this.mergeMax = 0.035; this.mergeDb = 15;
+    this.reset(wpm);
+  }
 
   reset(wpm = 20) {
     const u = 1.2 / wpm;
     Object.assign(this, {
       t: 0, n: 0, floor: 0, sig: 0, L: -120, Ls: -120, plateau: -120, valley: 0, key: false, cand: false, candT: 0, edgeT: 0,
       markDit: u, markDah: 3 * u, spaceDit: u, marks: [], spaces: [], inter: [],
-      elems: "", gaps: [], spaced: true, started: false,
+      elems: "", gaps: [], pend: null, spaced: true, started: false,
       log: [], logMarks: 0, committed: "", sessText: "",
     });
   }
@@ -86,7 +96,14 @@ class MorseCore {
     // rises well above the lowest level since then. Echo tails can't glue elements together.
     let raw;
     if (this.key) {
-      if (Ls > this.plateau && this.t - this.edgeT > 0.03) this.plateau = Ls; // skip the onset blip (phone AGC overshoot)
+      if (this.t - this.edgeT > 0.03) { // skip the onset blip (phone AGC overshoot)
+        if (Ls > this.peak) this.peak = Ls;
+        if (Ls > this.plateau) this.plateau = Ls;
+        // v1.18: the plateau also eases down to the level the tone settles at. Reflections that
+        // arrive a moment after the onset can lower a steady tone by a few dB; that's still the
+        // same element. The direct sound stopping drops faster than this can follow.
+        else this.plateau = Math.max(this.peak - this.followMax, this.plateau + (Ls - this.plateau) * this.platFollow);
+      }
       raw = ok && L > Math.max(th - 1.5, this.plateau - this.doff);
     } else {
       if (Ls < this.valley) this.valley = Ls;
@@ -97,41 +114,58 @@ class MorseCore {
       const hold = Math.min(0.02, Math.max(0.006, 0.22 * Math.min(this.markDit, this.spaceDit)));
       if (this.t - this.candT >= hold) {
         this.edge(raw, this.candT);
-        if (raw) this.plateau = Ls - 4; else this.valley = Ls;
+        if (raw) { this.plateau = Ls - 4; this.peak = -120; } else this.valley = Ls;
       }
     } else this.cand = this.key;
     if (!this.key) this.checkGap();
     this.th = this.key ? Math.max(th - 1.5, this.plateau - this.doff) : Math.max(th + 1, this.valley + this.don - 2 * s);
   }
 
+  // v1.18: a mark that ends is held back for a moment before it counts. In an echoey room the
+  // first reflections arrive out of phase and punch short dips into a tone; if the tone comes
+  // back quickly and the dip stayed shallow, it was one element, not two.
+  mergeWin() { return Math.min(this.mergeMax, Math.max(0.008, this.mergeK * Math.min(this.spaceDit, this.markDit))); }
+
   edge(down, at) {
-    const d = at - this.edgeT;
     if (down) {
-      this.space = d; this.spaceStart = this.edgeT; // booked when the mark turns out to be real
+      const p = this.pend;
+      if (p) {
+        this.pend = null;
+        if (at - p.end < this.mergeWin() && this.valley > p.plat - this.mergeDb) {
+          this.key = true; this.edgeT = p.start; this.space = p.space; this.spaceStart = p.spaceStart;
+          return; // the tone never really stopped
+        }
+        if (!this.commit(p)) this.edgeT = p.spaceStart;
+      }
+      this.space = at - this.edgeT; this.spaceStart = this.edgeT; // booked when the mark turns out to be real
       this.edgeT = at; this.key = true;
+      this.cb.tone && this.cb.tone(true);
     } else {
       this.key = false;
-      if (d < Math.max(0.012, 0.3 * this.markDit) || d > 1.5) {
-        // a click or a long carrier: forget it, as if the gap before it never ended
-        this.edgeT = this.spaceStart;
-        this.cb.tone && this.cb.tone(false);
-        return;
-      }
+      this.pend = { start: this.edgeT, end: at, d: at - this.edgeT, space: this.space, spaceStart: this.spaceStart, plat: this.plateau };
       this.edgeT = at;
-      if (this.started) {
-        this.log.push(["s", this.space]);
-        if (this.elems) { this.gaps.push(this.space); this.spaces.push(this.space); if (this.spaces.length > 24) this.spaces.shift(); }
-        else { this.inter.push(this.space); if (this.inter.length > 16) this.inter.shift(); }
-      }
-      this.started = true; this.spaced = false;
-      this.marks.push(d); if (this.marks.length > 24) this.marks.shift();
-      this.log.push(["m", d]); this.logMarks++;
-      this.retime();
-      this.elems += d < this.thresholds.markTh ? "." : "-";
-      if (this.elems.length > 9) { this.elems = ""; this.gaps = []; }
-      this.cb.elems && this.cb.elems(this.elems, this.wpm);
+      this.cb.tone && this.cb.tone(false);
     }
-    this.cb.tone && this.cb.tone(down);
+  }
+
+  // book a finished mark (and the space before it); false if it was a click or a long carrier
+  commit(p) {
+    const d = p.d;
+    if (d < Math.max(0.012, 0.3 * this.markDit) || d > 1.5) return false; // forget it, as if the gap never ended
+    this.space = p.space;
+    if (this.started) {
+      this.log.push(["s", this.space]);
+      if (this.elems) { this.gaps.push(this.space); this.spaces.push(this.space); if (this.spaces.length > 24) this.spaces.shift(); }
+      else { this.inter.push(this.space); if (this.inter.length > 16) this.inter.shift(); }
+    }
+    this.started = true; this.spaced = false;
+    this.marks.push(d); if (this.marks.length > 24) this.marks.shift();
+    this.log.push(["m", d]); this.logMarks++;
+    this.retime();
+    this.elems += d < this.thresholds.markTh ? "." : "-";
+    if (this.elems.length > 9) { this.elems = ""; this.gaps = []; }
+    this.cb.elems && this.cb.elems(this.elems, this.wpm);
+    return true;
   }
 
   retime() {
@@ -157,6 +191,11 @@ class MorseCore {
   }
 
   checkGap() {
+    if (this.pend) {
+      if (this.t - this.pend.end < this.mergeWin()) return;
+      const p = this.pend; this.pend = null;
+      if (!this.commit(p)) this.edgeT = p.spaceStart;
+    }
     const gap = this.t - this.edgeT;
     if (!this.elems && this.spaced) return;
     if (this.cand) return; // a tone may be starting; wait for the debounce
@@ -191,6 +230,7 @@ class MorseCore {
   }
 
   flush() {
+    if (this.pend) { const p = this.pend; this.pend = null; this.commit(p); }
     if (!this.elems) return;
     const out = decodeChar(this.elems, this.gaps);
     this.elems = ""; this.gaps = [];

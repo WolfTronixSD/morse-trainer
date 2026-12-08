@@ -142,6 +142,7 @@ const Viz = (() => {
     x.fillStyle = rgba(col, 0.3 + 0.7 * level); x.shadowColor = col; x.shadowBlur = 20 * level; x.fill(); x.shadowBlur = 0;
   };
 
+  let flashOn = false, flashT = 0;
   const flash = document.createElement("div");
   flash.id = "flash"; document.body.appendChild(flash);
 
@@ -157,7 +158,14 @@ const Viz = (() => {
     const col = color();
     flash.style.background = col;
     if (Torch.track) Torch.set(on);
-    flash.style.opacity = S.set.vizFlash && level > 0 ? (0.85 * level).toFixed(2) : "0";
+    // full-screen flash: "Gentle" (default) holds each change at least 1/6 s, so it never
+    // blinks more than 3 times a second; slow Morse still flashes letter for letter
+    let fl = level;
+    if (S.set.flashCap) {
+      if (on !== flashOn && now - flashT >= 167) { flashOn = on; flashT = now; }
+      fl = flashOn ? 1 : 0;
+    }
+    flash.style.opacity = S.set.vizFlash && fl > 0 ? (0.85 * fl).toFixed(2) : "0";
 
     const cvs = $$(".tab.active .scope");
     if (!cvs.length) return;
@@ -204,6 +212,7 @@ const Viz = (() => {
     $(".sw-custom").classList.toggle("on", !found);
     if (!found) { $(".sw-custom").style.setProperty("--c", s.vizColor); $("#vizCustom").value = s.vizColor; }
     $("#vizFlash").checked = s.vizFlash; $("#vizMute").checked = s.vizMute;
+    $("#flashCap").checked = s.flashCap; $("#flashCapRow").classList.toggle("hidden", !s.vizFlash);
     document.body.style.setProperty("--viz", s.vizColor || "var(--accent)");
     Sound.opts.mute = s.vizMute;
     if (Sound.toneBus) Sound.toneBus.gain.value = s.vizMute ? 0 : 1;
@@ -222,8 +231,12 @@ const Viz = (() => {
   });
   document.addEventListener("visibilitychange", () => { if (document.hidden && Torch.track) { Torch.disable(); $("#vizTorch").checked = false; } });
   $("#vizFlash").addEventListener("change", (e) => {
-    if (e.target.checked && !confirm("⚠️ Photosensitivity warning\n\nThis flashes the whole screen quickly, several times a second. Don't use it if flashing lights can trigger seizures or migraines for you or anyone nearby.\n\nTurn it on?")) { e.target.checked = false; return; }
+    if (e.target.checked && !confirm("⚠️ Photosensitivity warning\n\nThis flashes the whole screen along with the Morse. Gentle mode (on by default) keeps it to 3 flashes a second or fewer. Don't use it if flashing lights can trigger seizures or migraines for you or anyone nearby.\n\nTurn it on?")) { e.target.checked = false; return; }
     S.set.vizFlash = e.target.checked; save(); sync(); if (e.target.checked) demo();
+  });
+  $("#flashCap").addEventListener("change", (e) => {
+    if (!e.target.checked && !confirm("⚠️ Real Morse speed flashes much faster: about 8 times a second at 20 WPM.\n\nDon't use it if flashing lights can trigger seizures or migraines for you or anyone nearby.\n\nFlash at real speed?")) { e.target.checked = true; return; }
+    S.set.flashCap = e.target.checked; save(); sync(); demo();
   });
   $("#vizMute").addEventListener("change", (e) => {
     S.set.vizMute = e.target.checked; save(); sync();
