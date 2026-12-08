@@ -493,6 +493,11 @@ const Sleep = {
     wake(); render(); tick = setInterval(() => render(false), 250); requestAnimationFrame(textLoop);
   };
   $("#slStart").addEventListener("click", () => go({ ...o }));
+  $("#slStart2").addEventListener("click", () => go({ ...o }));
+  // v1.14: the settings fold under "Customise"; it stays open or closed the way you left it
+  const cz = $("#slCustomise");
+  cz.open = !!S.ui.slOpen;
+  cz.addEventListener("toggle", () => { if (S.ui.slOpen !== cz.open) { S.ui.slOpen = cz.open; save(); } });
   // bike: easy bedtime stories, loud, nothing else; your own sleep settings stay as they are
   $("#slBike").addEventListener("click", () => {
     go({ ...o, bike: true, source: "fables", easy: true, amb: "none", primer: 0, beatsUnder: false, vol: 100, drift: false, echo: false, timer: 0 });

@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=1.13.3">
+<link rel="stylesheet" href="style.css?v=1.14.0">
 </head>
 <body data-theme="neon">
 <canvas id="confetti"></canvas>
@@ -113,7 +113,7 @@
       </div>
       <details class="help"><summary>❓ How it works</summary>
         <p>Two stations have a full contact in Morse. ▶ to listen, 👀 Transcript to see it with the meaning of each part, 🧠 Quiz to test what you caught (name, QTH = location, RST = signal report, rig, weather).</p>
-        <p><b>Rag chew</b>: a relaxed, long chat. <b>Quick 5NN</b>: the short exchange most DX contacts use (5NN means 599, a perfect report). <b>Contest</b>: just call, report and serial number, fast. The Chart tab has the lingo, Q codes and prosigns.</p></details>
+        <p><b>Rag chew</b>: a relaxed, long chat. <b>Quick 5NN</b>: the short exchange most DX contacts use (5NN means 599, a perfect report). <b>Contest</b>: just call, report and serial number, fast. Me › 📖 Chart &amp; guide has the lingo, Q codes and prosigns.</p></details>
     </div>
     <div class="player card" id="qsoPlayer">
       <div class="scope-wrap"><canvas class="scope"></canvas><div class="led"></div></div>
@@ -140,6 +140,7 @@
     <div class="seg" id="gameMode">
       <button data-v="reflex" class="on">⚡ Reflex</button>
       <button data-v="sprint">🏁 Call Sprint</button>
+      <button data-v="key">🔑 Key</button>
     </div>
 
 
@@ -194,87 +195,69 @@
       </div>
     </div>
 
-    <div class="card"><details class="help"><summary>❓ How it works</summary>
+    <div id="keyGame" class="hidden">
+      <div class="card">
+        <div class="seg" id="keyType">
+          <button data-v="straight" class="on">🔑 Key</button>
+          <button data-v="paddle">🏓 Paddles</button>
+          <button data-v="mic">🎙️ Mic</button>
+        </div>
+        <div id="keyPanel">
+        <div class="challenge">
+          <span>Send this:</span> <b id="keyTarget">—</b>
+          <button class="ghost tiny" id="keyNewTarget">🎲 New</button>
+          <button class="ghost tiny" id="keyHear" aria-label="Hear it">🔊</button>
+        </div>
+        <div class="key-out">
+          <div class="key-elems" id="keyElems"></div>
+          <div class="key-text" id="keyText"></div>
+        </div>
+        <div class="key-meter"><div id="keyWpm">Your speed: — WPM</div></div>
+        <div id="straightKey" class="keyarea">
+          <button class="straight" id="skBtn"><span>TAP &amp; HOLD</span></button>
+        </div>
+        <div id="paddleKey" class="keyarea hidden">
+          <button class="paddle" id="pdDit">·<small>DIT</small></button>
+          <button class="paddle" id="pdDah">—<small>DAH</small></button>
+        </div>
+        <button class="ghost" id="keyClear">🧽 Clear</button>
+        </div>
+        <details class="help"><summary>❓ How it works</summary>
+          <p><b>🔑 Key</b>: a straight key. A short tap is a dit, hold about three times as long for a dah. Leave a gap of about three dits between letters and seven between words, and the wolf decodes it live and shows your speed.</p>
+          <p><b>🏓 Paddles</b>: iambic paddles. Hold DIT for a stream of dits, DAH for dahs, both together to alternate (for C, K, Y…). The app sets the timing, you just pick the order.</p>
+          <p><b>🎙️ Mic</b>: hold the phone near a radio or speaker and it writes down the Morse it hears. If noise shows up as E and T, lower the sensitivity; if your signal is steady, 🔒 lock the tone.</p>
+          <p>🎲 New gives you something to send, 🔊 plays it so you know how it should sound.</p></details>
+        <div id="micPanel" class="hidden">
+          <p class="mic-tip">🐺 Hold your phone near a speaker or your rig. The wolf listens and writes down the Morse it hears.</p>
+          <div class="mic-trace"><canvas id="micTrace"></canvas><div class="led" id="micLed"></div></div>
+          <div class="mic-info">
+            <span id="micFreq">— Hz</span>
+            <span id="micSnr">— dB</span>
+            <span id="micWpm">— WPM</span>
+            <label><input type="checkbox" id="micLock"> 🔒 Lock tone</label>
+          </div>
+          <div class="mic-diag" id="micDiag">Tap Start to listen</div>
+          <div class="row"><label class="lbl">Sensitivity <b id="micSensVal">50</b> · lower it if noise turns into E and T</label><input type="range" id="micSens" min="0" max="100" value="50"></div>
+          <div class="row" id="micFreqRow"><label class="lbl">Listen for tone <b id="micFreqVal">auto</b></label><input type="range" id="micFreqSlider" min="300" max="1200" step="10" value="600" disabled></div>
+          <div class="key-out mic-out">
+            <div class="key-elems" id="micElems"></div>
+            <div class="key-text" id="micText"></div>
+          </div>
+          <button class="big" id="micStart">🎙️ Start listening</button>
+          <div class="sub-controls">
+            <button class="ghost" id="micTest">🔊 Test signal</button>
+            <button class="ghost" id="micCopy">📋 Copy text</button>
+            <button class="ghost" id="micClear">🧽 Clear</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="gamesHelp"><details class="help"><summary>❓ How it works</summary>
         <p><b>⚡ Reflex</b>: you hear one character, tap it on the pad. Every 3 right in a row adds 1 WPM, a quick answer (under 1.2 s) scores double, a miss costs a heart and 1 WPM. Three misses ends the round. Before you start, tap any key to hear it.</p>
         <p><b>Koch set</b> uses your Koch lesson (shared with the Copy tab). Get 20 in a row and the next letter unlocks right in the game, or use the slider.</p>
         <p><b>A–Z + 0–9</b> mixes letters and numbers together.</p>
         <p><b>🏁 Call Sprint</b>: 25 callsigns like a contest pileup. Type what you heard and press ✅ Submit (or Go on the keyboard). Right = more points and faster, wrong = slower. 🔁 Again replays it for half the points. Pick A–Z, 0–9 or A–Z + 0–9 instead of callsigns to sprint through random 3 to 5 character groups.</p></details></div>
-  </section>
-
-  <!-- ===== KEY ===== -->
-  <section class="tab" id="tab-key">
-    <div class="card">
-      <div class="seg" id="keyType">
-        <button data-v="straight" class="on">🔑 Key</button>
-        <button data-v="paddle">🏓 Paddles</button>
-        <button data-v="mic">🎙️ Mic</button>
-      </div>
-      <div id="keyPanel">
-      <div class="challenge">
-        <span>Send this:</span> <b id="keyTarget">—</b>
-        <button class="ghost tiny" id="keyNewTarget">🎲 New</button>
-        <button class="ghost tiny" id="keyHear" aria-label="Hear it">🔊</button>
-      </div>
-      <div class="key-out">
-        <div class="key-elems" id="keyElems"></div>
-        <div class="key-text" id="keyText"></div>
-      </div>
-      <div class="key-meter"><div id="keyWpm">Your speed: — WPM</div></div>
-      <div id="straightKey" class="keyarea">
-        <button class="straight" id="skBtn"><span>TAP &amp; HOLD</span></button>
-      </div>
-      <div id="paddleKey" class="keyarea hidden">
-        <button class="paddle" id="pdDit">·<small>DIT</small></button>
-        <button class="paddle" id="pdDah">—<small>DAH</small></button>
-      </div>
-      <button class="ghost" id="keyClear">🧽 Clear</button>
-      </div>
-      <details class="help"><summary>❓ How it works</summary>
-        <p><b>🔑 Key</b>: a straight key. A short tap is a dit, hold about three times as long for a dah. Leave a gap of about three dits between letters and seven between words, and the wolf decodes it live and shows your speed.</p>
-        <p><b>🏓 Paddles</b>: iambic paddles. Hold DIT for a stream of dits, DAH for dahs, both together to alternate (for C, K, Y…). The app sets the timing, you just pick the order.</p>
-        <p><b>🎙️ Mic</b>: hold the phone near a radio or speaker and it writes down the Morse it hears. If noise shows up as E and T, lower the sensitivity; if your signal is steady, 🔒 lock the tone.</p>
-        <p>🎲 New gives you something to send, 🔊 plays it so you know how it should sound.</p></details>
-      <div id="micPanel" class="hidden">
-        <p class="mic-tip">🐺 Hold your phone near a speaker or your rig. The wolf listens and writes down the Morse it hears.</p>
-        <div class="mic-trace"><canvas id="micTrace"></canvas><div class="led" id="micLed"></div></div>
-        <div class="mic-info">
-          <span id="micFreq">— Hz</span>
-          <span id="micSnr">— dB</span>
-          <span id="micWpm">— WPM</span>
-          <label><input type="checkbox" id="micLock"> 🔒 Lock tone</label>
-        </div>
-        <div class="mic-diag" id="micDiag">Tap Start to listen</div>
-        <div class="row"><label class="lbl">Sensitivity <b id="micSensVal">50</b> · lower it if noise turns into E and T</label><input type="range" id="micSens" min="0" max="100" value="50"></div>
-        <div class="row" id="micFreqRow"><label class="lbl">Listen for tone <b id="micFreqVal">auto</b></label><input type="range" id="micFreqSlider" min="300" max="1200" step="10" value="600" disabled></div>
-        <div class="key-out mic-out">
-          <div class="key-elems" id="micElems"></div>
-          <div class="key-text" id="micText"></div>
-        </div>
-        <button class="big" id="micStart">🎙️ Start listening</button>
-        <div class="sub-controls">
-          <button class="ghost" id="micTest">🔊 Test signal</button>
-          <button class="ghost" id="micCopy">📋 Copy text</button>
-          <button class="ghost" id="micClear">🧽 Clear</button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ===== CHART ===== -->
-  <section class="tab" id="tab-chart">
-    <div class="card">
-      <div class="pills" id="chartSet">
-        <button data-v="letters" class="on">Letters</button>
-        <button data-v="numbers">Numbers</button>
-        <button data-v="punct">Punctuation</button>
-        <button data-v="pro">📡 Prosigns</button>
-        <button data-v="abbr">💬 Ham lingo</button>
-        <button data-v="q">❓ Q codes</button>
-        <button data-v="qso">📻 Sample QSOs</button>
-      </div>
-      <div class="row hidden" id="chartFilterRow"><input type="text" id="chartFilter" placeholder="🔍 Search, e.g. QSY or weather" autocomplete="off" autocapitalize="characters"></div>
-      <div class="chart" id="chart"></div>
-    </div>
   </section>
 
   <!-- ===== SLEEP ===== -->
@@ -285,80 +268,104 @@
       <button class="big" id="slStart">🌙 Start sleep session</button>
       <button class="big bike" id="slBike">🚲 Bike ride (loud easy stories)</button>
     </div>
-    <div class="card">
-      <h3>📰 What to listen to</h3>
-      <div class="pills" id="slSource">
-        <button data-v="ham">📻 Ham news</button>
-        <button data-v="world">🌍 World news</button>
-        <button data-v="science">🔬 Science</button>
-        <button data-v="tech">💻 Tech</button>
-        <button data-v="sports">⚽ Sports</button>
-        <button data-v="wiki">📚 Wikipedia</button>
-        <button data-v="fables">🦊 Bedtime fables</button>
-        <button data-v="qso">💬 QSOs</button>
-        <button data-v="custom">✍️ My text</button>
-      </div>
-      <div class="row hidden" id="slCustomRow"><textarea id="slCustom" rows="4" placeholder="Paste any text you like…"></textarea></div>
-      <label class="lbl">Text style</label>
-      <div class="pills" id="slLevel">
-        <button data-v="true">🐣 Easy (letters only)</button>
-        <button data-v="false">🦉 Normal (numbers, . , ?)</button>
-      </div>
-      <button class="ghost" id="slPreview">👂 Preview a sentence</button>
-      <p class="sl-preview" id="slPreviewText"></p>
-    </div>
-    <div class="card">
-      <h3>⏰ Sleep timer</h3>
-      <div class="pills" id="slTimer">
-        <button data-v="15">15 min</button><button data-v="30">30 min</button><button data-v="45">45 min</button>
-        <button data-v="60">1 h</button><button data-v="90">1½ h</button><button data-v="0">∞ Off</button>
-      </div>
-      <p class="hint">The last 3 minutes fade out slowly so nothing wakes you.</p>
-    </div>
-    <div class="card">
-      <h3>🧘 Relax primer</h3>
-      <div class="pills" id="slPrimer">
-        <button data-v="0">None</button><button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="15">15 min</button>
-      </div>
-      <div id="slWaveRow">
-        <label class="lbl">Binaural beat (needs headphones 🎧)</label>
-        <div class="pills" id="slWave">
-          <button data-v="alpha">😌 Alpha 10 Hz</button><button data-v="theta">🌀 Theta 6 Hz</button><button data-v="delta">💤 Delta 2.5 Hz</button>
+    <details class="customise" id="slCustomise">
+      <summary>⚙️ Customise <small>what to hear, timer, primer, sounds, speed</small></summary>
+      <div class="card">
+        <h3>📰 What to listen to</h3>
+        <div class="pills" id="slSource">
+          <button data-v="ham">📻 Ham news</button>
+          <button data-v="world">🌍 World news</button>
+          <button data-v="science">🔬 Science</button>
+          <button data-v="tech">💻 Tech</button>
+          <button data-v="sports">⚽ Sports</button>
+          <button data-v="wiki">📚 Wikipedia</button>
+          <button data-v="fables">🦊 Bedtime fables</button>
+          <button data-v="qso">💬 QSOs</button>
+          <button data-v="custom">✍️ My text</button>
         </div>
-        <div class="row"><label class="lbl">Beat volume <b id="slBeatVolVal">35</b>%</label><input type="range" id="slBeatVol" min="0" max="100" value="35"></div>
+        <div class="row hidden" id="slCustomRow"><textarea id="slCustom" rows="4" placeholder="Paste any text you like…"></textarea></div>
+        <label class="lbl">Text style</label>
+        <div class="pills" id="slLevel">
+          <button data-v="true">🐣 Easy (letters only)</button>
+          <button data-v="false">🦉 Normal (numbers, . , ?)</button>
+        </div>
+        <button class="ghost" id="slPreview">👂 Preview a sentence</button>
+        <p class="sl-preview" id="slPreviewText"></p>
       </div>
-      <div class="toggles"><label><input type="checkbox" id="slBeatsUnder"> 🌀 Keep a soft beat under the Morse</label></div>
-    </div>
-    <div class="card">
-      <h3>🌊 Ambience</h3>
-      <div class="pills" id="slAmb">
-        <button data-v="none">🔇 None</button><button data-v="ocean">🌊 Ocean</button><button data-v="rain">🌧️ Rain</button><button data-v="fire">🔥 Campfire</button><button data-v="space">🌌 Deep space</button>
+      <div class="card">
+        <h3>⏰ Sleep timer</h3>
+        <div class="pills" id="slTimer">
+          <button data-v="15">15 min</button><button data-v="30">30 min</button><button data-v="45">45 min</button>
+          <button data-v="60">1 h</button><button data-v="90">1½ h</button><button data-v="0">∞ Off</button>
+        </div>
+        <p class="hint">The last 3 minutes fade out slowly so nothing wakes you.</p>
       </div>
-      <div class="row"><label class="lbl">Ambience volume <b id="slAmbVolVal">35</b>%</label><input type="range" id="slAmbVol" min="0" max="100" value="35"></div>
-    </div>
-    <div class="card">
-      <h3>📡 Morse</h3>
-      <div class="row"><label class="lbl">Character speed <b id="slWpmVal">18</b> WPM</label><input type="range" id="slWpm" min="5" max="40" value="18"></div>
-      <div class="row"><label class="lbl">Effective speed (Farnsworth) <b id="slFwVal">10</b> WPM</label><input type="range" id="slFw" min="3" max="40" value="10"></div>
-      <div class="row"><label class="lbl">Tone <b id="slPitchVal">550</b> Hz</label><input type="range" id="slPitch" min="300" max="900" step="10" value="550"></div>
-      <div class="row"><label class="lbl">Morse volume <b id="slVolVal">60</b>%</label><input type="range" id="slVol" min="0" max="100" value="60"></div>
-      <div class="toggles">
-        <label><input type="checkbox" id="slDrift"> 🐢 Drift slower as I fall asleep</label>
-        <label><input type="checkbox" id="slEcho"> 🗣️ Whisper each sentence after the Morse</label>
-        <label><input type="checkbox" id="slShow"> 👀 Show the text on the night screen</label>
+      <div class="card">
+        <h3>🧘 Relax primer</h3>
+        <div class="pills" id="slPrimer">
+          <button data-v="0">None</button><button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="15">15 min</button>
+        </div>
+        <div id="slWaveRow">
+          <label class="lbl">Binaural beat (needs headphones 🎧)</label>
+          <div class="pills" id="slWave">
+            <button data-v="alpha">😌 Alpha 10 Hz</button><button data-v="theta">🌀 Theta 6 Hz</button><button data-v="delta">💤 Delta 2.5 Hz</button>
+          </div>
+          <div class="row"><label class="lbl">Beat volume <b id="slBeatVolVal">35</b>%</label><input type="range" id="slBeatVol" min="0" max="100" value="35"></div>
+        </div>
+        <div class="toggles"><label><input type="checkbox" id="slBeatsUnder"> 🌀 Keep a soft beat under the Morse</label></div>
       </div>
-    </div>
-    <div class="card">
-      <h3>💾 My settings</h3>
-      <p class="hint" id="slSaved">✅ Saved on this phone automatically</p>
-      <button class="ghost" id="slLink">🔗 Copy my settings link</button>
-      <p class="hint">Open the link in Safari, the hub or the home-screen app and all your sleep settings (incl. text size) come back.</p>
-    </div>
+      <div class="card">
+        <h3>🌊 Ambience</h3>
+        <div class="pills" id="slAmb">
+          <button data-v="none">🔇 None</button><button data-v="ocean">🌊 Ocean</button><button data-v="rain">🌧️ Rain</button><button data-v="fire">🔥 Campfire</button><button data-v="space">🌌 Deep space</button>
+        </div>
+        <div class="row"><label class="lbl">Ambience volume <b id="slAmbVolVal">35</b>%</label><input type="range" id="slAmbVol" min="0" max="100" value="35"></div>
+      </div>
+      <div class="card">
+        <h3>📡 Morse</h3>
+        <div class="row"><label class="lbl">Character speed <b id="slWpmVal">18</b> WPM</label><input type="range" id="slWpm" min="5" max="40" value="18"></div>
+        <div class="row"><label class="lbl">Effective speed (Farnsworth) <b id="slFwVal">10</b> WPM</label><input type="range" id="slFw" min="3" max="40" value="10"></div>
+        <div class="row"><label class="lbl">Tone <b id="slPitchVal">550</b> Hz</label><input type="range" id="slPitch" min="300" max="900" step="10" value="550"></div>
+        <div class="row"><label class="lbl">Morse volume <b id="slVolVal">60</b>%</label><input type="range" id="slVol" min="0" max="100" value="60"></div>
+        <div class="toggles">
+          <label><input type="checkbox" id="slDrift"> 🐢 Drift slower as I fall asleep</label>
+          <label><input type="checkbox" id="slEcho"> 🗣️ Whisper each sentence after the Morse</label>
+          <label><input type="checkbox" id="slShow"> 👀 Show the text on the night screen</label>
+        </div>
+      </div>
+      <div class="card">
+        <h3>💾 My settings</h3>
+        <p class="hint" id="slSaved">✅ Saved on this phone automatically</p>
+        <button class="ghost" id="slLink">🔗 Copy my settings link</button>
+        <p class="hint">Open the link in Safari, the hub or the home-screen app and all your sleep settings (incl. text size) come back.</p>
+      </div>
+      <button class="big" id="slStart2">🌙 Start sleep session</button>
+    </details>
     <p class="hint">💡 Keep this screen open: the night screen stays on, very dark, and iPhone stops web audio when locked. Plug in the charger. Tap the night screen to make it even darker.</p>
   </section>
 
   <!-- ===== ME ===== -->
   <section class="tab" id="tab-me">
+    <div class="seg" id="meView">
+      <button data-v="progress" class="on">🏆 Progress</button>
+      <button data-v="chart">📖 Chart &amp; guide</button>
+    </div>
+    <div id="meChart" class="hidden">
+      <div class="card">
+        <div class="pills" id="chartSet">
+          <button data-v="letters" class="on">Letters</button>
+          <button data-v="numbers">Numbers</button>
+          <button data-v="punct">Punctuation</button>
+          <button data-v="pro">📡 Prosigns</button>
+          <button data-v="abbr">💬 Ham lingo</button>
+          <button data-v="q">❓ Q codes</button>
+          <button data-v="qso">📻 Sample QSOs</button>
+        </div>
+        <div class="row hidden" id="chartFilterRow"><input type="text" id="chartFilter" placeholder="🔍 Search, e.g. QSY or weather" autocomplete="off" autocapitalize="characters"></div>
+        <div class="chart" id="chart"></div>
+      </div>
+    </div>
+    <div id="meProgress">
     <div class="card me-head">
       <div class="avatar" id="avatar">🐣</div>
       <div>
@@ -382,7 +389,8 @@
     <div class="card joke" id="joke"></div>
     <button class="big" id="shareApp2">📤 Share Dit Dah Dojo with a friend</button>
     <button class="ghost danger" id="resetAll">🗑️ Reset progress</button>
-    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.13.3 · 73 de Dit Dah Dojo</p>
+    </div>
+    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.14.0 · 73 de Dit Dah Dojo</p>
   </section>
 </main>
 
@@ -418,6 +426,7 @@
     <div class="swatches" id="vizColors"></div>
     <div class="toggles">
       <label><input type="checkbox" id="vizFlash"> ⚡ Flash the whole screen (⚠️ fast flashing light)</label>
+      <label class="sub hidden" id="flashCapRow"><input type="checkbox" id="flashCap" checked> 🐢 Gentle: at most 3 flashes a second (turn off for real Morse speed)</label>
       <label><input type="checkbox" id="vizTorch"> 🔦 Flash the phone's flashlight</label>
       <label><input type="checkbox" id="vizMute"> 💡 Light only: mute the beep and read the blinks</label>
     </div>
@@ -442,18 +451,16 @@
   <button data-tab="copy" class="on"><i>🎧</i>Copy</button>
   <button data-tab="qso"><i>📻</i>QSO</button>
   <button data-tab="games"><i>⚡</i>Games</button>
-  <button data-tab="key"><i>🔑</i>Key</button>
-  <button data-tab="chart"><i>📖</i>Chart</button>
   <button data-tab="sleep"><i>🌙</i>Sleep</button>
   <button data-tab="me"><i>🏆</i>Me</button>
 </nav>
 
-<script src="morse.js?v=1.13.3"></script>
-<script src="dsp.js?v=1.13.3"></script>
-<script src="decoder.js?v=1.13.3"></script>
-<script src="lingo.js?v=1.13.3"></script>
-<script src="app.js?v=1.13.3"></script>
-<script src="viz.js?v=1.13.3"></script>
-<script src="sleep.js?v=1.13.3"></script>
+<script src="morse.js?v=1.14.0"></script>
+<script src="dsp.js?v=1.14.0"></script>
+<script src="decoder.js?v=1.14.0"></script>
+<script src="lingo.js?v=1.14.0"></script>
+<script src="app.js?v=1.14.0"></script>
+<script src="viz.js?v=1.14.0"></script>
+<script src="sleep.js?v=1.14.0"></script>
 </body>
 </html>

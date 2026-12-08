@@ -7,7 +7,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /* ---------- saved state ---------- */
 const KEY = "ditdahdojo-v1";
 const DEFAULTS = {
-  set: { wpm: 20, fw: 20, tone: 600, vol: 100, qrn: 0, qsb: false, sfx: true, speak: false, vvv: true, haptic: true, theme: "neon", viz: "scope", vizColor: "", vizFlash: false, vizMute: false },
+  set: { wpm: 20, fw: 20, tone: 600, vol: 100, qrn: 0, qsb: false, sfx: true, speak: false, vvv: true, haptic: true, theme: "neon", viz: "scope", vizColor: "", vizFlash: false, flashCap: true, vizMute: false },
   copy: { mode: "groups", chars: "letters", koch: 2, size: 5, count: 10, custom: "CQ CQ DE DL1ABC K" },
   games: { rxSet: "letters", spSet: "calls" },
   xp: 0, streak: 0, lastDay: "",
@@ -547,7 +547,11 @@ seg("#spSet", (v) => {
 seg("#gameMode", (v) => {
   $$("#gameMode button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
   $("#reflexGame").classList.toggle("hidden", v !== "reflex"); $("#sprintGame").classList.toggle("hidden", v !== "sprint");
-  rxStop(); Sound.stop();
+  $("#keyGame").classList.toggle("hidden", v !== "key"); $("#gamesHelp").classList.toggle("hidden", v === "key");
+  rxStop();
+  if (SP.on) { SP.on = false; $("#spGo").textContent = "🏁 Start"; $("#spMsg").textContent = "Sprint stopped. Tap Start to try again."; }
+  Sound.stop();
+  if (v !== "key") keyReset();
 });
 
 /* ---------- KEY tab ---------- */
@@ -629,6 +633,11 @@ seg("#keyType", (v) => {
   $("#keyPanel").classList.toggle("hidden", v === "mic"); $("#micPanel").classList.toggle("hidden", v !== "mic");
   if (v !== "mic" && (MicDecoder.on || micBusy)) micStop();
 });
+// leaving the key (another game, another tab, the app in the background): nothing stays pressed or listening
+function keyReset() {
+  Sound.keyUp(); if (MicDecoder.on || micBusy) micStop();
+  K.down = false; P.dit = P.dah = false; sk.classList.remove("down"); $$(".paddle").forEach((b) => b.classList.remove("down"));
+}
 $("#keyClear").addEventListener("click", () => { K.text = ""; K.elems = ""; keyRender(); });
 $("#keyNewTarget").addEventListener("click", () => { fx("tick"); keyNewTarget(); });
 $("#keyHear").addEventListener("click", () => Sound.play(K.target));
@@ -643,7 +652,7 @@ function renderChart(set) {
   if (set === "qso") {
     $("#chart").innerHTML = SAMPLE_QSOS.map((q) => `<h4>${q.title}</h4>` + q.lines.map(([line, note]) =>
       `<button data-play="${escapeHtml(line)}" class="g-line"><code>${tokenize(line).map(pretty).join("")}</code><small>${escapeHtml(note)}</small></button>`).join("")).join("")
-      + `<p class="hint">Tap a line to hear it. Tip: the Copy tab's QSO mode plays endless random QSOs like these.</p>`;
+      + `<p class="hint">Tap a line to hear it. Tip: the QSO tab plays endless random QSOs like these.</p>`;
     return;
   }
   if (["pro", "abbr", "q"].includes(set)) {
@@ -670,6 +679,12 @@ $("#chart").addEventListener("click", (e) => {
 });
 
 /* ---------- ME tab ---------- */
+let meView = "progress";
+seg("#meView", (v) => {
+  meView = v; $$("#meView button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  $("#meChart").classList.toggle("hidden", v !== "chart"); $("#meProgress").classList.toggle("hidden", v !== "progress");
+  if (v === "progress") renderMe(); else Sound.stop();
+});
 function renderMe() {
   const l = levelOf(S.xp), [t, e] = titleOf(l), st = S.stats;
   $("#avatar").textContent = e; $("#meTitle").textContent = t;
@@ -836,7 +851,7 @@ $(".tabs").addEventListener("click", (e) => {
   copyPlayer.stop(); qsoPlayer.stop(); if (RX.on) rxStop("Paused. Tap Start for a fresh round.");
   if (SP.on) { SP.on = false; $("#spGo").textContent = "🏁 Start"; $("#spMsg").textContent = "Sprint stopped. Tap Start to try again."; }
   Sound.stop(); fx("tick"); if (MicDecoder.on || micBusy) micStop();
-  if (b.dataset.tab === "me") renderMe();
+  if (b.dataset.tab === "me" && meView === "progress") renderMe();
   scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
 });
 async function shareText(text) {
@@ -868,9 +883,8 @@ $$("[data-close]").forEach((b) => b.addEventListener("click", () => { $("#" + b.
 for (const ev of ["pointerdown", "touchend", "click"]) document.addEventListener(ev, () => Sound.prime(), { once: true, passive: true });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) return;
-  copyPlayer.stop(); qsoPlayer.stop(); Sound.keyUp(); if (MicDecoder.on || micBusy) micStop();
+  copyPlayer.stop(); qsoPlayer.stop(); keyReset();
   Sound.idleClose(); // no live audio context left behind (CarPlay)
-  K.down = false; P.dit = P.dah = false; sk.classList.remove("down"); $$(".paddle").forEach((b) => b.classList.remove("down"));
 });
 
 /* ---------- go ---------- */
@@ -878,7 +892,10 @@ syncSettings(); syncCopyUi(); newCopyText(); newQso(); rxSetUi(); rxPad(); rxHud
 
 /* ---------- remember the last screen and choices ---------- */
 (() => {
-  const SEGS = ["qsoType", "gameMode", "keyType", "chartSet"], INPUTS = ["micSens", "micLock", "micFreqSlider"];
+  const SEGS = ["qsoType", "gameMode", "keyType", "chartSet", "meView"], INPUTS = ["micSens", "micLock", "micFreqSlider"];
+  // v1.14: seven tabs became five. Key lives in Games, Chart in Me.
+  if (S.ui.tab === "key") { S.ui.tab = "games"; S.ui.gameMode = "key"; save(); }
+  if (S.ui.tab === "chart") { S.ui.tab = "me"; S.ui.meView = "chart"; save(); }
   // put everything back the way it was, without clicks or sounds
   quietFx = true;
   try {

@@ -335,3 +335,16 @@ button, a, summary, label, input { touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- v1.14: five tabs, Sleep "Customise" fold ---------- */
+#tab-games > .seg, #tab-me > .seg { margin: 12px 0 0; }
+.customise > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 52px; padding: 14px 16px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 20px; margin: 12px 0; font-weight: 700; color: var(--accent); }
+.customise > summary::-webkit-details-marker { display: none; }
+.customise > summary::after { content: "▾"; margin-left: auto; transition: transform .2s; }
+.customise[open] > summary::after { transform: rotate(180deg); }
+.customise > summary small { color: var(--muted); font-weight: 500; font-size: .8rem; }
+.customise > .big:last-child { margin-bottom: 12px; }
+.toggles .sub { padding-left: 28px; }
+.tabs button { font-size: .8rem; }
+.tabs i { font-size: 1.6rem; }
