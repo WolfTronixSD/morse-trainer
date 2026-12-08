@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=1.16.0">
+<link rel="stylesheet" href="style.css?v=1.17.0">
 </head>
 <body data-theme="neon">
 <canvas id="confetti"></canvas>
@@ -117,6 +117,7 @@
       </div>
       <details class="help"><summary>❓ How it works</summary>
         <p>Two stations have a full contact in Morse. ▶ to listen, 👀 Transcript to see it with the meaning of each part, 🧠 Quiz to test what you caught (name, QTH = location, RST = signal report, rig, weather).</p>
+        <p><b>📡 Band</b>: <b>QRM</b> puts other stations' Morse a little off frequency, <b>QSB</b> makes the signal swell and sink like real QSB. A light band hiss comes along with them.</p>
         <p><b>Rag chew</b>: a relaxed, long chat. <b>Quick 5NN</b>: the short exchange most DX contacts use (5NN means 599, a perfect report). <b>Contest</b>: just call, report and serial number, fast. Me › 📖 Chart &amp; guide has the lingo, Q codes and prosigns.</p></details>
     </div>
     <div class="player card" id="qsoPlayer">
@@ -130,6 +131,11 @@
         <button class="ghost" data-act="new">🎲 New</button>
         <button class="ghost" data-act="reveal">👀 Transcript</button>
         <button class="ghost" data-act="quiz">🧠 Quiz</button>
+      </div>
+      <div class="pills band" id="qsoBand" role="group" aria-label="Band conditions">
+        <span class="band-lbl">📡 Band</span>
+        <button data-v="qrm">📻 QRM</button>
+        <button data-v="qsb">🌊 QSB</button>
       </div>
       <div class="reveal-text blurred qso-text" data-out="text"></div>
     </div>
@@ -190,6 +196,12 @@
           <button data-v="numbers">0–9</button>
           <button data-v="mixed">A–Z + 0–9</button>
           <button data-v="weak">🎯 Weak</button>
+        </div>
+        <div class="pills band" id="spBand" role="group" aria-label="Band conditions">
+          <span class="band-lbl">📡 Band</span>
+          <button data-v="qrm">📻 QRM</button>
+          <button data-v="qsb">🌊 QSB</button>
+          <button data-v="pile">👥 Pileup</button>
         </div>
         <div class="rx-msg" id="spMsg">25 rounds. Right answer = faster and more points. Wrong = slower. Like a real pileup, minus the lids.</div>
         <input id="spInput" aria-label="Your answer" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Callsign" enterkeyhint="go">
@@ -264,7 +276,8 @@
         <p><b>Koch set</b> uses your Koch lesson (shared with the Copy tab). Get 20 in a row and the next letter unlocks right in the game, or use the slider.</p>
         <p><b>A–Z + 0–9</b> mixes letters and numbers together.</p>
         <p><b>🎯 Weak</b> (in both games) drills the characters you miss most, tracked across Copy, Reflex and Call Sprint. Me › 🎯 Weak letters shows the list.</p>
-        <p><b>🏁 Call Sprint</b>: 25 callsigns like a contest pileup. Type what you heard and press ✅ Submit (or Go on the keyboard). Right = more points and faster, wrong = slower. 🔁 Again replays it for half the points. Pick A–Z, 0–9 or A–Z + 0–9 instead of callsigns to sprint through random 3 to 5 character groups.</p></details></div>
+        <p><b>🏁 Call Sprint</b>: 25 callsigns like a contest pileup. Type what you heard and press ✅ Submit (or Go on the keyboard). Right = more points and faster, wrong = slower. 🔁 Again replays it for half the points. Pick A–Z, 0–9 or A–Z + 0–9 instead of callsigns to sprint through random 3 to 5 character groups.</p>
+        <p><b>📡 Band</b> makes it real: <b>QRM</b> (other stations nearby), <b>QSB</b> (deep fading) and <b>Pileup</b> (2 to 4 other callers on top of yours; copy the loudest steady one, its pitch is your tone). Each one adds 25% to your points.</p></details></div>
   </section>
 
   <!-- ===== SLEEP ===== -->
@@ -409,7 +422,7 @@
     <button class="big" id="shareApp2">📤 Share Dit Dah Dojo with a friend</button>
     <button class="ghost danger" id="resetAll">🗑️ Reset progress</button>
     </div>
-    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.16.0 · 73 de Dit Dah Dojo</p>
+    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.17.0 · 73 de Dit Dah Dojo</p>
   </section>
 </main>
 
@@ -478,12 +491,12 @@
   <button data-tab="me"><i>🏆</i>Me</button>
 </nav>
 
-<script src="morse.js?v=1.16.0"></script>
-<script src="dsp.js?v=1.16.0"></script>
-<script src="decoder.js?v=1.16.0"></script>
-<script src="lingo.js?v=1.16.0"></script>
-<script src="app.js?v=1.16.0"></script>
-<script src="viz.js?v=1.16.0"></script>
-<script src="sleep.js?v=1.16.0"></script>
+<script src="morse.js?v=1.17.0"></script>
+<script src="dsp.js?v=1.17.0"></script>
+<script src="decoder.js?v=1.17.0"></script>
+<script src="lingo.js?v=1.17.0"></script>
+<script src="app.js?v=1.17.0"></script>
+<script src="viz.js?v=1.17.0"></script>
+<script src="sleep.js?v=1.17.0"></script>
 </body>
 </html>

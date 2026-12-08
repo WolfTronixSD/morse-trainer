@@ -361,3 +361,7 @@ button, a, summary, label, input { touch-action: manipulation; }
 .goal-sum { margin: 4px 0 8px; color: var(--muted); }
 .goal-sum b { color: var(--text); }
 #speedChart { width: 100%; height: 140px; display: block; }
+
+/* ---------- v1.17: band conditions ---------- */
+.pills.band { align-items: center; margin: 8px 0; }
+.band-lbl { color: var(--muted); font-size: .85rem; font-weight: 600; margin-right: 2px; }

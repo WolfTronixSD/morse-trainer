@@ -9,7 +9,7 @@ const KEY = "ditdahdojo-v1";
 const DEFAULTS = {
   set: { wpm: 20, fw: 20, tone: 600, vol: 100, qrn: 0, qsb: false, sfx: true, speak: false, vvv: true, haptic: true, theme: "neon", viz: "scope", vizColor: "", vizFlash: false, flashCap: true, vizMute: false, goal: 0, autoStep: true },
   copy: { mode: "groups", chars: "letters", koch: 2, size: 5, count: 10, custom: "CQ CQ DE DL1ABC K" },
-  games: { rxSet: "letters", spSet: "calls" },
+  games: { rxSet: "letters", spSet: "calls", band: {} },
   xp: 0, streak: 0, lastDay: "",
   stats: { sessions: 0, chars: 0, perfect: 0, qsos: 0, qsoPerfect: 0, sends: 0, history: [], rxBest: 0, spBest: 0, maxWpm: 0, chr: {}, speedLog: [], goalHits: 0 },
   badges: {},
@@ -19,6 +19,7 @@ let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { S = {}; }
 S = { ...DEFAULTS, ...S, set: { ...DEFAULTS.set, ...S.set }, copy: { ...DEFAULTS.copy, ...S.copy }, games: { ...DEFAULTS.games, ...S.games }, stats: { ...DEFAULTS.stats, ...S.stats }, badges: { ...S.badges }, ui: { ...S.ui } };
 S.stats.chr = { ...S.stats.chr };
+S.games.band = { ...S.games.band };
 // v1.9: the tone got a louder range, so lift old quiet volumes once
 if (!S.ui.loud) { S.ui.loud = 1; if (S.set.vol < 100) S.set.vol = 100; }
 // Another open copy of the app (an old Safari tab, say) must not overwrite newer settings:
@@ -205,7 +206,7 @@ function renderHeader() {
 /* ---------- signal display: see viz.js ---------- */
 
 /* ---------- reusable player ---------- */
-function makePlayer(root, { getText, render, prefix = () => "" }) {
+function makePlayer(root, { getText, render, prefix = () => "", band = () => undefined }) {
   const led = $(".led", root), btn = $(".play", root), out = $("[data-out=text]", root);
   let job = null;
   const setLed = (on) => led.classList.toggle("on", on);
@@ -219,6 +220,7 @@ function makePlayer(root, { getText, render, prefix = () => "" }) {
     render(out, text);
     btn.classList.add("playing"); $(".pi", btn).textContent = "■"; btn.setAttribute("aria-label", "Stop");
     job = Sound.play(pre + text, {
+      band: band(),
       onTone: setLed,
       onChar: (i) => {
         const k = i - skip; if (k < 0) return;
@@ -479,6 +481,7 @@ function newQso() {
 const qsoPlayer = makePlayer($("#qsoPlayer"), {
   getText: () => qso.lines.map((l) => l.text).join("  "),
   render: (out) => renderQso(out),
+  band: () => ({ qrm: S.games.band.qrm, qsb: S.games.band.qsb }),
 });
 $("#qsoPlayer").addEventListener("click", (e) => {
   const a = e.target.closest("[data-act]")?.dataset.act;
@@ -610,7 +613,16 @@ function spSetUi() {
   $$("#spSet button").forEach((b) => b.classList.toggle("on", b.dataset.v === S.games.spSet));
   $("#spInput").placeholder = S.games.spSet === "calls" ? "Callsign" : "What you heard";
 }
-function spPlay() { Sound.play(SP.call, { wpm: SP.wpm, fw: SP.wpm, onTone: (on) => $("#spLed").classList.toggle("on", on) }); }
+// band conditions, shared by Call Sprint and the QSO player
+const bandOn = (sprint) => ["qrm", "qsb", ...(sprint ? ["pile"] : [])].filter((k) => S.games.band[k]);
+function bandUi() { for (const id of ["#spBand", "#qsoBand"]) $$(id + " button").forEach((b) => b.classList.toggle("on", !!S.games.band[b.dataset.v])); }
+for (const id of ["#spBand", "#qsoBand"]) seg(id, (v) => {
+  S.games.band[v] = !S.games.band[v]; save(); bandUi();
+  if (id === "#qsoBand" && qsoPlayer.isPlaying()) { qsoPlayer.stop(); qsoPlayer.play(); }
+  const n = bandOn(true).length;
+  toast(S.games.band[v] ? { qrm: "📻 QRM on: other stations nearby", qsb: "🌊 Deep fading on", pile: "👥 Pileup on: copy the steady one on your tone" }[v] : "📡 " + (n ? `${n} band effect${n > 1 ? "s" : ""} left on` : "Clean band"), 1600);
+});
+function spPlay() { Sound.play(SP.call, { wpm: SP.wpm, fw: SP.wpm, band: { qrm: S.games.band.qrm, qsb: S.games.band.qsb, pile: S.games.band.pile }, onTone: (on) => $("#spLed").classList.toggle("on", on) }); }
 function spNext() {
   SP.waiting = false;
   if (!SP.on) return;
@@ -634,7 +646,7 @@ function spSubmit() {
   SP.waiting = true;
   noteAlign(align(SP.call, got).ops);
   let p = 0;
-  if (ok) { p = Math.round(SP.call.length * SP.wpm * (SP.repeated ? 0.5 : 1)); SP.pts += p; SP.wpm = Math.min(60, SP.wpm + 2); fx("good"); }
+  if (ok) { p = Math.round(SP.call.length * SP.wpm * (SP.repeated ? 0.5 : 1) * (1 + 0.25 * bandOn(true).length)); SP.pts += p; SP.wpm = Math.min(60, SP.wpm + 2); fx("good"); }
   else { SP.wpm = Math.max(8, SP.wpm - 2); fx("bad"); }
   $("#spLog").insertAdjacentHTML("afterbegin", `<div class="${ok ? "ok" : "bad"}"><span>${ok ? "✅" : "❌"} ${SP.call}</span><span>${ok ? "" : escapeHtml(got) + " · "}${ok ? "+" + p : "0"}</span></div>`);
   $("#spMsg").textContent = ok ? pick(["🎯 Logged!", "📝 In the log!", "⚡ Next!", "🔥 You're a pileup machine"]) : `😬 It was ${SP.call}`;
@@ -1009,7 +1021,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 /* ---------- go ---------- */
-syncSettings(); syncCopyUi(); newCopyText(); newQso(); rxSetUi(); rxPad(); rxHud(); spSetUi(); spHud(); keyNewTarget(); renderChart("letters"); renderHeader();
+syncSettings(); syncCopyUi(); newCopyText(); newQso(); bandUi(); rxSetUi(); rxPad(); rxHud(); spSetUi(); spHud(); keyNewTarget(); renderChart("letters"); renderHeader();
 
 /* ---------- remember the last screen and choices ---------- */
 (() => {
