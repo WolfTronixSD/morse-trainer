@@ -6,6 +6,8 @@ const SLEEP_DEFAULTS = {
   source: "ham", easy: true, wpm: 18, fw: 10, pitch: 550, vol: 60, echo: false, drift: true, show: true,
   primer: 5, wave: "theta", beatsUnder: true, beatVol: 35, amb: "ocean", ambVol: 35, timer: 30, custom: "", zoom: 0, bright: false,
   sync: 0.6, // seconds the letter on screen runs ahead of the play position (headphones and the car play late)
+  bikeRep: 0, // Bike ride: 0 = always new stories, 5 or 10 = loop the same short sentences
+  bikeSet: [], // the sentences being looped, kept until 🎲 New set
   one: false, // night screen shows one giant letter (and the word) instead of the sentence
 };
 // A settings link is used once: opening the same bookmark again must not undo newer choices
@@ -125,8 +127,26 @@ async function fetchWiki(n = 3) {
   }
   return out.flatMap(toSentences);
 }
+// v1.21 Bike repeat: a fixed set of short easy sentences, played in order, over and over
+function makeBikeSet(n) {
+  const short = (x) => x.length <= 70;
+  const out = [];
+  for (const story of shuffle([...FABLES])) {
+    for (const x of toSentences(story)) if (short(x) && out.length < n) out.push(x);
+    if (out.length >= n) break;
+  }
+  return out;
+}
+function bikeSet(n) {
+  const o = S.sleep;
+  if (!Array.isArray(o.bikeSet) || o.bikeSet.length !== n) { o.bikeSet = makeBikeSet(n); save(); }
+  return o.bikeSet;
+}
 async function nextBatch(o) {
   let raw = [];
+  if (o.bike && o.bikeRep) {
+    return bikeSet(o.bikeRep).map((x, i) => ({ text: cleanForMorse(x, true), say: x, rep: i + 1 }));
+  }
   if (NEWS_TOPICS[o.source]) raw = await fetchNews(o.source);
   else if (o.source === "wiki") raw = await fetchWiki();
   else if (o.source === "qso") raw = Array.from({ length: 4 }, () => makeQso("rag").lines.map((l) => l.text.replace(/<[A-Z]+>/g, " "))).flat();
@@ -436,6 +456,11 @@ const Sleep = {
   };
   pills("#slSource", "source"); pills("#slPrimer", "primer", Number); pills("#slWave", "wave"); pills("#slAmb", "amb"); pills("#slTimer", "timer", Number);
   pills("#slLevel", "easy", (v) => v === "true");
+  pills("#slBikeRep", "bikeRep", Number);
+  $("#slBikeNew").addEventListener("click", () => {
+    S.sleep.bikeSet = makeBikeSet(S.sleep.bikeRep || 5); save(); fx("tick");
+    toast("🎲 New sentences: " + S.sleep.bikeSet[0], 2500);
+  });
   for (const [id, key] of [["slWpm", "wpm"], ["slFw", "fw"], ["slPitch", "pitch"], ["slVol", "vol"], ["slBeatVol", "beatVol"], ["slAmbVol", "ambVol"]]) {
     const el = $("#" + id), lab = $("#" + id + "Val");
     el.value = o[key]; lab.textContent = o[key];
@@ -514,7 +539,7 @@ const Sleep = {
     $("#nLeft").textContent = Sleep.endAt ? `🌙 ${fmt(Sleep.endAt - Date.now())} left` : "🌙 no timer";
     const primer = Date.now() < Sleep.morseAt;
     night.classList.toggle("primer", primer);
-    $("#nPhase").textContent = Sleep.paused ? "⏸ Paused" : primer ? `🫁 Breathe and relax · Morse starts in ${fmt(Sleep.morseAt - Date.now())}` : `${Sleep.o?.bike ? "🚲" : "📡"} ${Sleep.wpmNow()[0]} WPM · sentence ${Sleep.count}`;
+    $("#nPhase").textContent = Sleep.paused ? "⏸ Paused" : primer ? `🫁 Breathe and relax · Morse starts in ${fmt(Sleep.morseAt - Date.now())}` : `${Sleep.o?.bike ? "🚲" : "📡"} ${Sleep.wpmNow()[0]} WPM · ${Sleep.cur?.rep ? `🔁 ${Sleep.cur.rep}/${Sleep.o.bikeRep} · round ${Math.ceil(Sleep.count / Sleep.o.bikeRep)}` : `sentence ${Sleep.count}`}`;
   };
   // the Morse text, checked every frame and redrawn only when the letter changes
   const renderText = () => {

@@ -385,3 +385,8 @@ button, a, summary, label, input { touch-action: manipulation; }
 /* ---------- audit v1.20.1 ---------- */
 .pills button { min-width: 44px; }
 .foot a { display: inline-block; padding: 13px 4px; }
+
+/* v1.21 bike repeat */
+.bike-rep { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; }
+.bike-rep > span { font-weight: 600; }
+.bike-rep .pills button { font-size: 1rem; padding: 9px 14px; }

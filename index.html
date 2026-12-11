@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=1.20.1">
+<link rel="stylesheet" href="style.css?v=1.21.0">
 </head>
 <body data-theme="neon">
 <canvas id="confetti"></canvas>
@@ -287,6 +287,10 @@
       <p>Lie back, put the phone on the charger and let easy sentences drift by in Morse. A calm primer, soft waves, then gentle Morse that slows down as you get drowsy, and a timer that fades it all out.</p>
       <button class="big" id="slStart">🌙 Start sleep session</button>
       <button class="big bike" id="slBike">🚲 Bike ride (loud easy stories)</button>
+      <div class="bike-rep"><span>🔁 Bike repeat</span>
+        <div class="pills" id="slBikeRep"><button data-v="0">Off</button><button data-v="5">Same 5</button><button data-v="10">Same 10</button></div>
+        <button class="ghost" id="slBikeNew">🎲 New set</button>
+      </div>
       <p class="hint">🚗 In the car: 🔠 on the night screen shows one giant letter, and the ⏮ / ⏭ buttons on the steering wheel or in CarPlay repeat or skip a sentence.</p>
     </div>
     <details class="customise" id="slCustomise">
@@ -433,7 +437,7 @@
     <button class="big" id="shareApp2">📤 Share Dit Dah Dojo with a friend</button>
     <button class="ghost danger" id="resetAll">🗑️ Reset progress</button>
     </div>
-    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.20.1 · 73 de Dit Dah Dojo</p>
+    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.21.0 · 73 de Dit Dah Dojo</p>
   </section>
 </main>
 
@@ -503,12 +507,12 @@
   <button data-tab="me"><i>🏆</i>Me</button>
 </nav>
 
-<script src="morse.js?v=1.20.1"></script>
-<script src="dsp.js?v=1.20.1"></script>
-<script src="decoder.js?v=1.20.1"></script>
-<script src="lingo.js?v=1.20.1"></script>
-<script src="app.js?v=1.20.1"></script>
-<script src="viz.js?v=1.20.1"></script>
-<script src="sleep.js?v=1.20.1"></script>
+<script src="morse.js?v=1.21.0"></script>
+<script src="dsp.js?v=1.21.0"></script>
+<script src="decoder.js?v=1.21.0"></script>
+<script src="lingo.js?v=1.21.0"></script>
+<script src="app.js?v=1.21.0"></script>
+<script src="viz.js?v=1.21.0"></script>
+<script src="sleep.js?v=1.21.0"></script>
 </body>
 </html>

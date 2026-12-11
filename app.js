@@ -841,7 +841,7 @@ function renderBackup() {
 }
 async function backupSave() {
   const body = JSON.stringify({ kind: BACKUP_KIND, v: 1, at: new Date().toISOString(), level: levelOf(S.xp), data: S }, null, 1);
-  const done = () => { S.ui.lastBackup = Date.now(); save(); renderBackup(); }; // v1.20.1: only once the file is on its way
+  const done = () => { S.ui.lastBackup = Date.now(); save(); renderBackup(); }; // v1.21.0: only once the file is on its way
   const name = `ditdahdojo-backup-${today()}.json`;
   try {
     const file = new File([body], name, { type: "application/json" });
