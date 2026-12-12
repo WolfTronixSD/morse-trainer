@@ -161,10 +161,11 @@ async function nextBatch(o) {
 /* ---------- the sound ---------- */
 // CarPlay (v1.13.1): like the rest of the app, Sleep and Bike ride no longer run Web Audio, whose
 // live context made wireless CarPlay stutter. The background (ambience and binaural beats) is a
-// 20 s stereo clip that loops on one <audio> element, and each sentence of Morse is a clip on a
+// 20 s stereo loop, played as 64 s clips that crossfade on two <audio> elements (v1.21.1), and each sentence of Morse is a clip on a
 // second one. Every sound in the background repeats a whole number of times in 20 s, so the loop
 // has no seam. iPhone ignores the volume of <audio>, so fades are made into the clips themselves.
 const BED_SECS = 20;
+const BED_SEG = 60, BED_XF = 4; // v1.21.1: each background clip is 60 s plus a 4 s crossfade into the next
 
 // biquad (RBJ cookbook) run twice around a repeating buffer, so the result repeats seamlessly too
 function bedFilter(x, type, f, q) {
@@ -256,25 +257,23 @@ const Sleep = {
     Sound.idleClose();
     this.o = o; this.on = true; this.paused = false; this.sid = (this.sid || 0) + 1;
     this.bed = makeBed(o);
-    this.bedBeats = !!this.bed.beats;
     const R = WAV_RATE, quiet = !this.bed.amb && !this.bed.beats;
-    if (quiet) {
-      // nothing in the background (Bike ride): a silent loop keeps the app playing between sentences
-      this.bedPlay(new Float32Array(R), { loop: true, ch: 1 });
-    } else {
-      // gentle 4 s start, then the seamless loop carries on from the same spot
-      this.bedPlay(bedMix(this.bed, BED_SECS, { gain: (t) => Math.min(1, t / 4) }), { then: () => this.bedLoop() });
-    }
-
-    // sleep timer with a 3 minute fade
     this.endAt = o.timer ? Date.now() + o.timer * 60000 : 0;
-    if (o.timer) {
-      const fadeAt = Math.max(5, o.timer * 60 - 180), len = o.timer * 60 - fadeAt;
-      if (!quiet) this.fadeT = setTimeout(() => this.bedSwap(bedMix(this.bed, len + 1, { beats: this.bedBeats, gain: (t) => Math.max(0, 1 - t / len) }), {}), fadeAt * 1000);
-      this.endTimer = setTimeout(() => this.stop(true), o.timer * 60000 + 500);
-    }
     this.startedAt = Date.now();
     this.morseAt = Date.now() + o.primer * 60000;
+    this.bedQuiet = quiet; this.bedK = 0; this.bedReady = false; this.bedPrev = null;
+    if (quiet) {
+      // nothing in the background (Bike ride): a silent loop keeps the app playing between sentences
+      const el = Sound.bgEl, old = el.dataset.url, url = wavUrl(new Float32Array(R));
+      el.onended = null; el.loop = true; el.src = url; el.dataset.url = url;
+      if (old) URL.revokeObjectURL(old);
+      el.play().catch(() => {});
+    } else {
+      this.bedLoad(Sound.bgEl, this.bedSeg(0, Date.now()));
+      Sound.bgEl.play().catch(() => {});
+      this.bedCue();
+    }
+    if (o.timer) this.endTimer = setTimeout(() => this.stop(true), o.timer * 60000 + 500);
     this.queue = []; this.cur = null; this.count = 0;
     this.primerTimer = setTimeout(() => this.beginMorse(), o.primer * 60000 + 300);
     this.minuteTimer = setInterval(() => { if (!this.paused) { S.stats.sleepMin++; addXp(2); } }, 60000);
@@ -282,31 +281,55 @@ const Sleep = {
     this.remote(true);
   },
 
-  // background player
-  bedPlay(x, { loop = false, then = null, at = 0, ch = 2 } = {}) {
-    const el = Sound.bgEl, url = wavUrl(x, WAV_RATE, ch), old = el.dataset.url;
-    el.loop = loop; el.src = url; el.dataset.url = url;
-    if (old) URL.revokeObjectURL(old);
-    el.onended = then ? () => { if (this.on) then(); } : null;
-    if (at) el.addEventListener("loadedmetadata", () => { try { el.currentTime = at; } catch {} }, { once: true });
-    if (!this.paused) el.play().catch(() => {});
+  // v1.21.1: background player. A looping <audio> restarts with a short gap on iPhone (it seeks
+  // back to the start), which was a hiccup every 20 s. Now two players take turns: each plays a
+  // 64 s clip of the seamless bed, and the next one starts 4 s before the end and crossfades in.
+  // Every fade (gentle start, beats fading once the Morse starts, sleep timer) is worked out from
+  // the clock and made into each clip, since iPhone ignores the volume of <audio>.
+  bedEls() { return [Sound.bgEl, Sound.bg2El]; },
+  bedGain(w) { // w: wall clock ms
+    const intro = Math.min(1, Math.max(0, (w - this.startedAt) / 4000));
+    return intro * (this.endAt ? Math.max(0, Math.min(1, (this.endAt - w) / 180000)) : 1);
   },
-  bedLoop() { this.bedPlay(bedMix(this.bed, BED_SECS, { beats: this.bedBeats }), { loop: true }); },
-  // switch the background to another clip at the same spot in the 20 s loop, so it doesn't jump
-  bedSwap(x, opts) {
-    if (!this.on) return;
-    const at = (Sound.bgEl.currentTime || 0) % BED_SECS;
-    this.bedPlay(x, { ...opts, at });
+  beatGain(w) { return this.o.beatsUnder ? 1 : Math.max(0, Math.min(1, 1 - (w - this.morseAt) / 60000)); },
+  bedSeg(k, t0) { // samples of clip k, which starts playing at wall clock t0 (BED_SEG is a whole number of bed loops)
+    const env = (t) => (k && t < BED_XF ? Math.sin((Math.PI / 2) * (t / BED_XF)) : 1) * (t > BED_SEG ? Math.cos((Math.PI / 2) * Math.min(1, (t - BED_SEG) / BED_XF)) : 1);
+    return bedMix(this.bed, BED_SEG + BED_XF, { gain: (t) => env(t) * this.bedGain(t0 + t * 1000), beatGain: (t) => this.beatGain(t0 + t * 1000) });
+  },
+  bedLoad(el, x) {
+    const url = wavUrl(x, WAV_RATE, 2), old = el.dataset.url;
+    el.loop = false; el.src = url; el.dataset.url = url;
+    if (old) URL.revokeObjectURL(old);
+    el.onended = () => { if (this.on && !this.bedQuiet) this.bedCue(); }; // backup if a timer runs late
+  },
+  // a moment before the playing clip reaches its crossfade, get the next one ready, then start it on time
+  bedCue() {
+    clearTimeout(this.bedT);
+    if (!this.on || this.paused || this.bedQuiet) return;
+    const els = this.bedEls(), a = els[this.bedK % 2], b = els[(this.bedK + 1) % 2];
+    const left = () => BED_SEG - (a.ended ? BED_SEG + BED_XF : a.currentTime || 0);
+    if (!this.bedReady) {
+      if (left() > 2.5) { this.bedT = setTimeout(() => this.bedCue(), (left() - 2) * 1000); return; }
+      this.bedLoad(b, this.bedSeg(this.bedK + 1, Date.now() + Math.max(0, left()) * 1000));
+      this.bedReady = true;
+    }
+    if (left() > 0.03) { this.bedT = setTimeout(() => this.bedCue(), left() * 1000); return; }
+    this.bedK++; this.bedReady = false; this.bedPrev = a.dataset.url;
+    b.play().catch(() => {});
+    this.bedCue();
+  },
+  bedPause() { clearTimeout(this.bedT); for (const el of this.bedEls()) { try { el.pause(); } catch {} } },
+  bedResume() {
+    if (this.bedQuiet) { Sound.bgEl.play().catch(() => {}); return; }
+    const els = this.bedEls(), a = els[this.bedK % 2], b = els[(this.bedK + 1) % 2];
+    a.play().catch(() => {});
+    // the clip that was fading out when ⏸ was pressed finishes its crossfade
+    if (!this.bedReady && b.dataset.url === this.bedPrev && !b.ended && b.currentTime > BED_SEG) b.play().catch(() => {});
+    this.bedCue();
   },
 
   beginMorse() {
     if (!this.on) return;
-    if (!this.o.beatsUnder && this.bedBeats) {
-      // beats fade out over a minute, then the loop goes on without them
-      this.bedBeats = false;
-      const fadeLeft = this.endAt ? (this.endAt - Date.now()) / 1000 - 180 : Infinity;
-      if (fadeLeft > 61) this.bedSwap(bedMix(this.bed, 60, { beatGain: (t) => 1 - t / 60 }), { then: () => this.bedLoop() });
-    }
     this.next();
   },
 
@@ -387,7 +410,7 @@ const Sleep = {
     try { el.onended = null; el.pause(); } catch {}
     window.speechSynthesis?.cancel();
     if (item) { this.queue.unshift(item); this.cur = null; } // a replay doesn't push the real previous sentence out of reach
-    if (this.paused) { this.paused = false; Sound.bgEl.play().catch(() => {}); this.onPause && this.onPause(); }
+    if (this.paused) { this.paused = false; this.bedResume(); this.onPause && this.onPause(); }
     this.next();
     return true;
   },
@@ -410,9 +433,9 @@ const Sleep = {
       // v1.20.1: everything the cut-off sentence still had waiting (its end, the backup timer,
       // the whisper) is called off; resume() picks it up again from the same spot
       this.sid++; clearTimeout(this.waitT);
-      try { Sound.bgEl.pause(); Sound.slEl.pause(); } catch {}
+      this.bedPause(); try { Sound.slEl.pause(); } catch {}
       window.speechSynthesis?.cancel();
-    } else { Sound.bgEl.play().catch(() => {}); this.resume(); }
+    } else { this.bedResume(); this.resume(); }
   },
   // after ⏸ / ▶ (night screen, car or lock screen): finish the sentence that was cut off, or go on
   resume() {
@@ -431,8 +454,8 @@ const Sleep = {
   stop(timerEnded) {
     if (!this.on) return;
     this.on = false; this.sid++;
-    [this.endTimer, this.primerTimer, this.waitT, this.fadeT].forEach(clearTimeout); clearInterval(this.minuteTimer);
-    for (const el of [Sound.bgEl, Sound.slEl]) { try { el.onended = null; el.pause(); } catch {} }
+    [this.endTimer, this.primerTimer, this.waitT, this.bedT].forEach(clearTimeout); clearInterval(this.minuteTimer);
+    for (const el of [Sound.bgEl, Sound.bg2El, Sound.slEl]) { try { el.onended = null; el.pause(); } catch {} }
     window.speechSynthesis?.cancel();
     this.remote(false);
     this.bed = null;
