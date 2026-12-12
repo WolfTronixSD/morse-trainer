@@ -117,12 +117,12 @@ const Sound = {
     if (!this.el) {
       try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
       this.el = this.makeEl(); this.fxEl = this.makeEl();
-      this.bgEl = this.makeEl(); this.slEl = this.makeEl(); // Sleep mode: background loop and Morse
+      this.bgEl = this.makeEl(); this.bg2El = this.makeEl(); this.slEl = this.makeEl(); // Sleep mode: two background players that crossfade, and Morse
     }
     if (this.primed) return;
     this.primed = true;
     const url = wavUrl(new Float32Array(2205));
-    for (const a of [this.el, this.fxEl, this.bgEl, this.slEl]) {
+    for (const a of [this.el, this.fxEl, this.bgEl, this.bg2El, this.slEl]) {
       if (a === this.el && this.current) continue; // a clip is already playing on it
       a.src = url;
       a.play().catch(() => { this.primed = false; });
