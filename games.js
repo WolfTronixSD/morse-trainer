@@ -97,16 +97,14 @@ function spSetUi() {
   $$("#spSet button").forEach((b) => b.classList.toggle("on", b.dataset.v === S.games.spSet));
   $("#spInput").placeholder = S.games.spSet === "calls" ? "Callsign" : "What you heard";
 }
-// band conditions, shared by Call Sprint and the QSO player
-const bandOn = (sprint) => ["qrm", "qsb", ...(sprint ? ["pile"] : [])].filter((k) => S.games.band[k]);
-function bandUi() { for (const id of ["#spBand", "#qsoBand"]) $$(id + " button").forEach((b) => b.classList.toggle("on", !!S.games.band[b.dataset.v])); }
-for (const id of ["#spBand", "#qsoBand"]) seg(id, (v) => {
+// the 📡 Band rows on Copy, QSO and Call Sprint share one set of toggles
+for (const id in BAND_ROWS) seg(id, (v) => {
   S.games.band[v] = !S.games.band[v]; save(); bandUi();
-  if (id === "#qsoBand" && qsoPlayer.isPlaying()) { qsoPlayer.stop(); qsoPlayer.play(); }
-  const n = bandOn(id === "#spBand").length; // Pileup only counts in the sprint
-  toast(S.games.band[v] ? { qrm: "📻 QRM on: other stations nearby", qsb: "🌊 Deep fading on", pile: "👥 Pileup on: copy the steady one on your tone" }[v] : "📡 " + (n ? `${n} band effect${n > 1 ? "s" : ""} left on` : "Clean band"), 1600);
+  bandChanged.forEach((fn) => fn());
+  const n = bandOn(BAND_ROWS[id]).length; // Pileup only counts in the sprint
+  toast(S.games.band[v] ? { noise: "🌫️ Band noise on", qrm: "📻 QRM on: other stations nearby", qsb: "🌊 Deep fading on", pile: "👥 Pileup on: copy the steady one on your tone" }[v] : "📡 " + (n ? `${n} band effect${n > 1 ? "s" : ""} left on` : "Clean band"), 1600);
 });
-function spPlay() { Sound.play(SP.call, { wpm: SP.wpm, fw: SP.wpm, band: { qrm: S.games.band.qrm, qsb: S.games.band.qsb, pile: S.games.band.pile }, onTone: (on) => $("#spLed").classList.toggle("on", on) }); }
+function spPlay() { Sound.play(SP.call, { wpm: SP.wpm, fw: SP.wpm, band: bandOpts("sprint"), onTone: (on) => $("#spLed").classList.toggle("on", on) }); }
 function spNext() {
   SP.waiting = false;
   if (!SP.on) return;
@@ -131,7 +129,7 @@ function spSubmit() {
   SP.waiting = true;
   noteAlign(align(SP.call, got).ops);
   let p = 0;
-  if (ok) { p = Math.round(SP.call.length * SP.wpm * (SP.repeated ? 0.5 : 1) * (1 + 0.25 * bandOn(true).length)); SP.pts += p; SP.wpm = Math.min(60, SP.wpm + 2); fx("good"); }
+  if (ok) { p = Math.round(SP.call.length * SP.wpm * (SP.repeated ? 0.5 : 1) * bandBonus("sprint")); SP.pts += p; SP.wpm = Math.min(60, SP.wpm + 2); fx("good"); }
   else { SP.wpm = Math.max(8, SP.wpm - 2); fx("bad"); }
   $("#spLog").insertAdjacentHTML("afterbegin", `<div class="${ok ? "ok" : "bad"}"><span>${ok ? "✅" : "❌"} ${SP.call}</span><span>${ok ? "" : escapeHtml(got) + " · "}${ok ? "+" + p : "0"}</span></div>`);
   $("#spMsg").textContent = ok ? pick(["🎯 Logged!", "📝 In the log!", "⚡ Next!", "🔥 You're a pileup machine"]) : `😬 It was ${SP.call}`;
@@ -161,7 +159,7 @@ seg("#gameMode", (v) => {
 });
 
 /* ---------- KEY tab ---------- */
-const K = { type: "straight", elems: "", text: "", ditMs: 60, gapT: null, wordT: null, target: "", lastDown: 0 };
+const K = { type: "straight", elems: "", text: "", ditMs: 60, gapT: null, wordT: null, target: "", lastDown: 0, lastUp: 0, fist: { dit: [], dah: [], egap: [], cgap: [] } };
 const keyDitMs = () => 1200 / S.set.wpm;
 function keyRender() {
   $("#keyElems").textContent = K.elems.replace(/\./g, "·").replace(/-/g, "–") || " ";
@@ -191,6 +189,19 @@ function keySchedule() {
   K.gapT = setTimeout(keyCloseChar, dit * 2.5);
   K.wordT = setTimeout(() => { if (K.text && !K.text.endsWith(" ")) { K.text += " "; keyRender(); } }, dit * 7);
 }
+// ✋ your fist: how long your dahs and gaps are, in dits, from the last 30 of each (straight key only)
+const fistMedian = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
+function fistNote(kind, ms) { const l = K.fist[kind]; l.push(ms); if (l.length > 30) l.shift(); }
+function fistRender() {
+  const f = K.fist, el = $("#keyFist");
+  if (K.type !== "straight") { el.textContent = ""; return; }
+  if (f.dit.length < 3 || f.dah.length < 2) { el.textContent = "✋ Send a few letters and the wolf rates your fist"; return; }
+  const dit = fistMedian(f.dit), r = fistMedian(f.dah) / dit, eg = f.egap.length ? fistMedian(f.egap) / dit : 1, cg = f.cgap.length >= 2 ? fistMedian(f.cgap) / dit : 0;
+  const tip = r < 2.5 ? "Hold your dahs a little longer" : r > 3.6 ? "Your dahs are long: shorten them a touch"
+    : eg > 1.6 ? "Close up the gaps inside each letter" : cg && cg < 2.4 ? "Leave more room between letters so they don't run together"
+    : cg > 4.5 ? "Letters are far apart: tighten the spacing" : "👌 Nice even fist";
+  el.innerHTML = `✋ Dahs <b>${r.toFixed(1)}×</b> a dit <small>(aim 3)</small> · gaps in letters <b>${eg.toFixed(1)}</b> <small>(1)</small>${cg ? ` · between letters <b>${cg.toFixed(1)}</b> <small>(3)</small>` : ""}<br>${tip}`;
+}
 function keyAddElem(e) { K.elems += e; if (K.elems.length > 8) K.elems = K.elems.slice(-8); keyRender(); }
 
 // straight key: classify by duration, adapt to the operator's speed
@@ -198,13 +209,16 @@ const sk = $("#skBtn");
 const skDown = (e) => {
   e.preventDefault(); if (K.down) return;
   K.down = true; K.lastDown = performance.now(); sk.classList.add("down"); buzz();
+  const gap = K.lastDown - K.lastUp; // the gap before this element: inside a letter, or between letters
+  if (K.lastUp && gap < 2.5 * K.ditMs) fistNote("egap", gap); else if (K.lastUp && gap < 5 * K.ditMs) fistNote("cgap", gap);
   clearTimeout(K.gapT); clearTimeout(K.wordT); Sound.keyDown();
 };
 const skUp = (e) => {
   e && e.preventDefault(); if (!K.down) return;
   K.down = false; sk.classList.remove("down"); Sound.keyUp();
-  const d = performance.now() - K.lastDown;
-  if (d < 2 * K.ditMs) { keyAddElem("."); K.ditMs = K.ditMs * 0.8 + d * 0.2; } else { keyAddElem("-"); K.ditMs = K.ditMs * 0.8 + (d / 3) * 0.2; }
+  const d = performance.now() - K.lastDown; K.lastUp = performance.now();
+  if (d < 2 * K.ditMs) { keyAddElem("."); K.ditMs = K.ditMs * 0.8 + d * 0.2; fistNote("dit", d); } else { keyAddElem("-"); K.ditMs = K.ditMs * 0.8 + (d / 3) * 0.2; fistNote("dah", d); }
+  fistRender();
   K.ditMs = Math.max(20, Math.min(240, K.ditMs));
   keySchedule();
 };
@@ -237,6 +251,7 @@ seg("#keyType", (v) => {
   K.type = v; $$("#keyType button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
   $("#straightKey").classList.toggle("hidden", v !== "straight"); $("#paddleKey").classList.toggle("hidden", v !== "paddle");
   $("#keyPanel").classList.toggle("hidden", v === "mic"); $("#micPanel").classList.toggle("hidden", v !== "mic");
+  fistRender();
   if (v !== "mic" && (MicDecoder.on || micBusy)) micStop();
 });
 // leaving the key (another game, another tab, the app in the background): nothing stays pressed or listening
@@ -244,9 +259,10 @@ function keyReset() {
   Sound.keyUp(); if (MicDecoder.on || micBusy) micStop();
   K.down = false; P.dit = P.dah = false; sk.classList.remove("down"); $$(".paddle").forEach((b) => b.classList.remove("down"));
 }
-$("#keyClear").addEventListener("click", () => { K.text = ""; K.elems = ""; keyRender(); });
+$("#keyClear").addEventListener("click", () => { K.text = ""; K.elems = ""; K.lastUp = 0; K.fist = { dit: [], dah: [], egap: [], cgap: [] }; keyRender(); fistRender(); });
 $("#keyNewTarget").addEventListener("click", () => { fx("tick"); keyNewTarget(); });
 $("#keyHear").addEventListener("click", () => Sound.play(K.target));
+fistRender();
 
 
 /* ---------- KEY tab: mic decoder ---------- */

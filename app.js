@@ -7,8 +7,8 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /* ---------- saved state ---------- */
 const KEY = "ditdahdojo-v1";
 const DEFAULTS = {
-  set: { wpm: 20, fw: 20, tone: 600, vol: 100, qrn: 0, qsb: false, sfx: true, speak: false, vvv: true, haptic: true, theme: "neon", viz: "scope", vizColor: "", vizFlash: false, flashCap: true, vizMute: false, goal: 0, autoStep: true },
-  copy: { mode: "groups", chars: "letters", koch: 2, size: 5, count: 10, custom: "CQ CQ DE DL1ABC K" },
+  set: { wpm: 20, fw: 20, tone: 600, vol: 100, sfx: true, speak: false, vvv: true, haptic: true, theme: "neon", viz: "scope", vizColor: "", vizFlash: false, flashCap: true, vizMute: false, goal: 0, autoStep: true, daily: 10 },
+  copy: { mode: "groups", chars: "letters", koch: 2, size: 5, count: 10, custom: "CQ CQ DE DL1ABC K", how: "write" },
   games: { rxSet: "letters", spSet: "calls", band: {} },
   xp: 0, streak: 0, lastDay: "",
   stats: { sessions: 0, chars: 0, perfect: 0, qsos: 0, qsoPerfect: 0, sends: 0, history: [], rxBest: 0, spBest: 0, maxWpm: 0, chr: {}, speedLog: [], goalHits: 0 },
@@ -20,6 +20,13 @@ try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { S = {}; }
 S = { ...DEFAULTS, ...S, set: { ...DEFAULTS.set, ...S.set }, copy: { ...DEFAULTS.copy, ...S.copy }, games: { ...DEFAULTS.games, ...S.games }, stats: { ...DEFAULTS.stats, ...S.stats }, badges: { ...S.badges }, ui: { ...S.ui } };
 S.stats.chr = { ...S.stats.chr };
 S.games.band = { ...S.games.band };
+// v1.22: band noise lives in one place, the 📡 Band row (Copy, QSO and Call Sprint). The old
+// Settings QRN slider becomes 🌫️ Noise and the old gentle QSB box becomes the band's QSB.
+if ("qrn" in S.set || "qsb" in S.set) {
+  if (S.set.qrn > 0) S.games.band.noise = true;
+  if (S.set.qsb) S.games.band.qsb = true;
+  const { qrn, qsb, ...rest } = S.set; S.set = rest;
+}
 // v1.9: the tone got a louder range, so lift old quiet volumes once
 if (!S.ui.loud) { S.ui.loud = 1; if (S.set.vol < 100) S.set.vol = 100; }
 // Another open copy of the app (an old Safari tab, say) must not overwrite newer settings:
@@ -141,17 +148,28 @@ const sleeping = () => typeof Sleep !== "undefined" && Sleep.on;
 const laterParty = [];
 function celebrate(fn, ms) { if (sleeping()) laterParty.push(fn); else setTimeout(fn, ms); }
 function flushCelebrations() { laterParty.splice(0).forEach((fn, i) => setTimeout(fn, 1200 + i * 2800)); }
-function addXp(n) {
+const daysAgo = (k) => { const x = new Date(); x.setDate(x.getDate() - k); return dayKey(x); };
+const dayDiff = (a, b) => Math.round((new Date(b + "T12:00") - new Date(a + "T12:00")) / 86400000);
+// v1.22: one missed day a week is forgiven (a streak freeze)
+const freezeReady = () => !S.stats.freezeDay || dayDiff(S.stats.freezeDay, today()) >= 7;
+// practising today (XP or the daily goal) keeps the streak going
+function touchStreak() {
+  const d = today();
+  if (S.lastDay === d) return;
+  if (S.lastDay === daysAgo(1)) S.streak++;
+  else if (S.lastDay === daysAgo(2) && S.streak > 0 && freezeReady()) {
+    S.streak++; S.stats.freezeDay = daysAgo(1);
+    celebrate(() => toast("🧊 Streak freeze used for yesterday. Your streak lives on! (one a week)", 3200), 1900);
+  } else S.streak = 1;
+  S.lastDay = d;
+  if (S.streak > 1) celebrate(() => toast(`🔥 ${S.streak} day streak! Keep the fist warm.`), 1900);
+}
+// streak: false for Sleep, so a night of sleepy Morse alone doesn't keep the streak going
+function addXp(n, { streak = true } = {}) {
   n = Math.max(0, Math.round(n));
   const before = levelOf(S.xp);
   S.xp += n;
-  const d = today();
-  if (S.lastDay !== d) {
-    const yd = new Date(); yd.setDate(yd.getDate() - 1); const y = dayKey(yd);
-    S.streak = S.lastDay === y ? S.streak + 1 : 1;
-    S.lastDay = d;
-    if (S.streak > 1) celebrate(() => toast(`🔥 ${S.streak} day streak! Keep the fist warm.`), 1900);
-  }
+  if (streak) touchStreak();
   const after = levelOf(S.xp);
   if (after > before) {
     const [t, e] = titleOf(after);
@@ -164,15 +182,17 @@ const BADGES = [
   { id: "first", i: "🎧", n: "First Copy", d: "Check your first copy", ok: () => S.stats.sessions >= 1 },
   { id: "perfect", i: "💯", n: "Perfectionist", d: "100% on a copy", ok: () => S.stats.perfect >= 1 },
   { id: "perfect10", i: "🏅", n: "Golden Ears", d: "10 perfect copies", ok: () => S.stats.perfect >= 10 },
-  { id: "w20", i: "🚀", n: "20 WPM Club", d: "90%+ at 20 WPM", ok: () => S.stats.maxWpm >= 20 },
-  { id: "w25", i: "🛸", n: "25 WPM Club", d: "90%+ at 25 WPM", ok: () => S.stats.maxWpm >= 25 },
-  { id: "w30", i: "☄️", n: "30 WPM Club", d: "90%+ at 30 WPM", ok: () => S.stats.maxWpm >= 30 },
+  { id: "w20", i: "🚀", n: "20 WPM Club", d: "90%+ at 20 WPM effective", ok: () => S.stats.maxWpm >= 20 },
+  { id: "w25", i: "🛸", n: "25 WPM Club", d: "90%+ at 25 WPM effective", ok: () => S.stats.maxWpm >= 25 },
+  { id: "w30", i: "☄️", n: "30 WPM Club", d: "90%+ at 30 WPM effective", ok: () => S.stats.maxWpm >= 30 },
   { id: "chars1k", i: "🔤", n: "Thousand Chars", d: "Copy 1000 characters", ok: () => S.stats.chars >= 1000 },
   { id: "chars10k", i: "📚", n: "Morse Bookworm", d: "Copy 10000 characters", ok: () => S.stats.chars >= 10000 },
   { id: "qso", i: "📻", n: "Eavesdropper", d: "Finish a QSO quiz", ok: () => S.stats.qsos >= 1 },
   { id: "qso5", i: "🕵️", n: "Super Snoop", d: "5 perfect QSO quizzes", ok: () => S.stats.qsoPerfect >= 5 },
   { id: "rx25", i: "⚡", n: "Lightning Ears", d: "Reflex streak of 25", ok: () => S.stats.rxBest >= 25 },
   { id: "sp1k", i: "🏁", n: "Pileup Buster", d: "1000 points in Call Sprint", ok: () => S.stats.spBest >= 1000 },
+  { id: "turn", i: "🎙️", n: "On the Air", d: "Run your first QSO on the QSO tab", ok: () => (S.stats.turns || 0) >= 1 },
+  { id: "head", i: "🧠", n: "Head Copier", d: "Finish a head copy", ok: () => (S.stats.heads || 0) >= 1 },
   { id: "send", i: "🔑", n: "Golden Fist", d: "Send a challenge word", ok: () => S.stats.sends >= 1 },
   { id: "send10", i: "🥇", n: "Brass Pounder", d: "Send 10 challenge words", ok: () => S.stats.sends >= 10 },
   { id: "streak3", i: "🔥", n: "On Fire", d: "3 day streak", ok: () => S.streak >= 3 },
@@ -198,10 +218,39 @@ function renderHeader() {
   $("#xpFill").style.width = `${Math.min(100, ((S.xp - lo) / (hi - lo)) * 100)}%`;
   $("#xpText").textContent = `${e} Lvl ${l} · ${S.xp} / ${hi} XP`;
   $("#rankTitle").textContent = t;
-  $("#streak").textContent = `🔥 ${S.streak}`;
+  const g = S.set.daily, m = todayMin();
+  $("#streak").innerHTML = (g ? `<i class="day-ring${m >= g ? " done" : ""}" style="--day:${Math.min(100, (m / g) * 100)}" aria-hidden="true"></i>` : "") + `🔥 ${S.streak}`;
+  $("#streak").setAttribute("aria-label", `Daily streak ${S.streak} days${g ? `, ${m} of ${g} minutes practised today` : ""}`);
   const s = S.set;
   $("#speedChip").textContent = s.fw < s.wpm ? `${s.wpm}/${s.fw} WPM` : `${s.wpm} WPM`;
 }
+
+/* ---------- daily practice goal ---------- */
+// Practice time: any tab but Sleep, while you tap or type, or while Morse plays or the mic listens.
+// S.stats.days keeps seconds per day for the last 60 days.
+const todaySec = () => (S.stats.days || {})[today()] || 0;
+const todayMin = () => Math.floor(todaySec() / 60);
+let lastActive = 0;
+for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => { lastActive = Date.now(); }, { passive: true, capture: true });
+function addPractice(sec) {
+  const d = today(), days = { ...(S.stats.days || {}) }, g = S.set.daily;
+  const before = Math.floor((days[d] || 0) / 60);
+  days[d] = (days[d] || 0) + sec;
+  S.stats.days = Object.fromEntries(Object.entries(days).sort().slice(-60));
+  const after = Math.floor(days[d] / 60);
+  if (g && before < g && after >= g) {
+    touchStreak();
+    celebrate(() => { fx("good"); Confetti(90, "📅"); toast(`📅 Daily goal done: ${g} min today! See you tomorrow.`, 3000); }, 300);
+  }
+  if (after !== before) { save(); renderHeader(); }
+}
+setInterval(() => {
+  if (document.hidden || sleeping()) return;
+  const live = !!(Sound.current && Sound.current.alive) || (typeof MicDecoder !== "undefined" && MicDecoder.on);
+  if (!live && Date.now() - lastActive > 60000) return;
+  if (!live && $("#tab-sleep").classList.contains("active")) return; // picking sleep settings isn't practice
+  addPractice(15);
+}, 15000);
 
 /* ---------- signal display: see viz.js ---------- */
 
@@ -253,6 +302,15 @@ function changeWpm(d) {
   toast(`${d > 0 ? "🐇" : "🐢"} ${s.wpm} WPM`, 900);
 }
 
+/* ---------- band conditions (Copy, QSO and Call Sprint) ---------- */
+// noise = band hiss, qrm = other stations nearby, qsb = deep fading, pile = other callers (Sprint only)
+const bandOn = (where) => ["noise", "qrm", "qsb", ...(where === "sprint" ? ["pile"] : [])].filter((k) => S.games.band[k]);
+const bandOpts = (where) => Object.fromEntries(bandOn(where).map((k) => [k, true]));
+const bandBonus = (where) => 1 + 0.25 * bandOn(where).length; // each effect adds 25% to the XP or points
+const BAND_ROWS = { "#copyBand": "copy", "#qsoBand": "qso", "#spBand": "sprint" };
+function bandUi() { for (const id in BAND_ROWS) $$(id + " button").forEach((b) => b.classList.toggle("on", !!S.games.band[b.dataset.v])); }
+const bandChanged = []; // each tab adds what to do when a toggle changes (restart its player)
+
 /* ---------- weak letters ---------- */
 // Every character you hear in Copy, Reflex and Call Sprint updates its miss rate (recent
 // tries count most), so a letter you've since learned drops out of the weak list by itself.
@@ -299,10 +357,11 @@ $("#weakList").addEventListener("click", (e) => { const b = e.target.closest("[d
 /* ---------- speed goal ---------- */
 const effWpm = () => Math.min(S.set.fw, S.set.wpm);
 // after every scored copy: log the speed for the chart, then step toward the goal
-function stepSpeed(pct) {
+// hold: a new Koch letter just unlocked, which is enough of a step for one copy
+function stepSpeed(pct, hold = false) {
   const s = S.set, st = S.stats;
   st.speedLog = [...(st.speedLog || []), [Date.now(), effWpm(), s.wpm, pct]].slice(-80);
-  if (!s.goal || !s.autoStep || effWpm() >= s.goal) return;
+  if (!s.goal || !s.autoStep || effWpm() >= s.goal || hold) return;
   if (pct >= 90) {
     S.ui.lowRun = 0;
     if (s.fw < s.wpm) s.fw++; else { s.wpm++; s.fw = s.wpm; } // spacing first, then the letters

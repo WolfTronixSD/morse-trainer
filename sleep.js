@@ -10,7 +10,8 @@ const SLEEP_DEFAULTS = {
   bikeSet: [], // the sentences being looped, kept until 🎲 New set
   one: false, // night screen shows one giant letter (and the word) instead of the sentence
 };
-// A settings link is used once: opening the same bookmark again must not undo newer choices
+// A settings link (the button went in v1.22: the backup file on Me carries sleep settings too, but
+// links saved before still work) is used once: opening the same bookmark again must not undo newer choices
 let fromLink = null;
 try {
   const m = location.hash.match(/sleep=([^&]+)/);
@@ -250,6 +251,7 @@ function sleepMorseClip(p, pitch, gain, lead) {
   return x;
 }
 
+const SLEEP_XP_MIN = 60;
 const Sleep = {
   on: false,
   start(o) {
@@ -276,7 +278,10 @@ const Sleep = {
     if (o.timer) this.endTimer = setTimeout(() => this.stop(true), o.timer * 60000 + 500);
     this.queue = []; this.cur = null; this.count = 0;
     this.primerTimer = setTimeout(() => this.beginMorse(), o.primer * 60000 + 300);
-    this.minuteTimer = setInterval(() => { if (!this.paused) { S.stats.sleepMin++; addXp(2); } }, 60000);
+    // v1.22: 2 XP a minute for the first SLEEP_XP_MIN minutes of a session (minutes still count for
+    // the sleep badges), and sleep alone doesn't keep the daily streak going
+    this.mins = 0;
+    this.minuteTimer = setInterval(() => { if (!this.paused) { S.stats.sleepMin++; addXp(++this.mins <= SLEEP_XP_MIN ? 2 : 0, { streak: false }); } }, 60000);
     this.prev = null;
     this.remote(true);
   },
@@ -410,7 +415,7 @@ const Sleep = {
     try { el.onended = null; el.pause(); } catch {}
     window.speechSynthesis?.cancel();
     if (item) { this.queue.unshift(item); this.cur = null; } // a replay doesn't push the real previous sentence out of reach
-    if (this.paused) { this.paused = false; this.bedResume(); this.onPause && this.onPause(); }
+    if (this.paused) { this.paused = false; this.unpauseClock(); this.bedResume(); this.onPause && this.onPause(); }
     this.next();
     return true;
   },
@@ -430,12 +435,29 @@ const Sleep = {
     if (!this.on || !!this.paused === p) return;
     this.paused = p;
     if (p) {
+      this.pausedAt = Date.now();
       // v1.20.1: everything the cut-off sentence still had waiting (its end, the backup timer,
       // the whisper) is called off; resume() picks it up again from the same spot
       this.sid++; clearTimeout(this.waitT);
       this.bedPause(); try { Sound.slEl.pause(); } catch {}
       window.speechSynthesis?.cancel();
-    } else { this.bedResume(); this.resume(); }
+    } else { this.unpauseClock(); this.bedResume(); this.resume(); }
+  },
+  // v1.22: the sleep timer (and the primer) wait while paused, so a 30 min timer gives 30 min of
+  // listening. Moving endAt and morseAt by the pause also keeps the fades baked into the playing
+  // background clip in step, since they were worked out from the same clock.
+  unpauseClock() {
+    const now = Date.now(), d = now - (this.pausedAt || now);
+    if (d <= 0) return;
+    if (this.pausedAt < this.morseAt) {
+      this.morseAt += d; clearTimeout(this.primerTimer);
+      this.primerTimer = setTimeout(() => this.beginMorse(), this.morseAt - now + 300);
+    }
+    if (this.endAt) {
+      this.endAt += d; clearTimeout(this.endTimer);
+      this.endTimer = setTimeout(() => this.stop(true), this.endAt - now + 500);
+    }
+    this.pausedAt = 0;
   },
   // after ⏸ / ▶ (night screen, car or lock screen): finish the sentence that was cut off, or go on
   resume() {
@@ -505,13 +527,6 @@ const Sleep = {
     Sound.play(it.text, { wpm: o.wpm, fw: Math.min(o.fw, o.wpm) });
   });
 
-  // settings link: same settings in Safari, the hub and the home-screen app
-  $("#slLink").addEventListener("click", async () => {
-    const code = encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(S.sleep)))));
-    const url = location.origin + location.pathname + "#sleep=" + code;
-    try { await navigator.clipboard.writeText(url); toast("🔗 Settings link copied. Paste it in Notes to keep it."); }
-    catch { prompt("Copy your settings link:", url); }
-  });
   navigator.storage?.persisted?.().then((p) => { if (p) $("#slSaved").textContent = "✅ Saved on this phone (kept permanently)"; }).catch(() => {});
 
   /* night screen */
@@ -604,7 +619,11 @@ const Sleep = {
     checkBadges(); renderHeader(); flushCelebrations();
   };
   Sleep.onPause = () => { $("#nPause").textContent = Sleep.paused ? "▶" : "⏸"; render(); };
-  $("#nRepeat").addEventListener("click", (e) => { e.stopPropagation(); buzz(); if (Sleep.repeat()) toast("🔁 Again", 900); });
+  $("#nRepeat").addEventListener("click", (e) => {
+    e.stopPropagation(); buzz();
+    if (Sleep.repeat()) toast("🔁 Again", 900);
+    else if (Sleep.on && Date.now() < Sleep.morseAt) toast(`🫁 Nothing to repeat yet: Morse starts in ${fmt(Sleep.morseAt - Date.now())}`, 2200);
+  });
   // v1.20.1: while the night screen shows, VoiceOver and the keyboard can't wander into the app behind it
   const behind = (off) => { for (const el of $$("body > header, body > main, body > nav, #installHint")) el.inert = off; };
   const go = (opts) => {

@@ -50,8 +50,8 @@ function renderMe() {
   const next = titleOf(l + 1)[0];
   $("#meSub").textContent = `Level ${l} · ${xpFor(l + 1) - S.xp} XP to ${next === t ? "glory" : next}`;
   const avg = st.history.length ? Math.round(st.history.reduce((a, b) => a + b, 0) / st.history.length) : 0;
-  $("#stats").innerHTML = [["⭐", S.xp, "Total XP"], ["🔥", S.streak, "Day streak"], ["🎧", st.sessions, "Copies"], ["🔤", st.chars, "Chars copied"], ["🎯", avg + "%", "Avg accuracy"],
-    ["🚀", st.maxWpm || "—", "Top WPM 90%+"], ["📻", st.qsos, "QSO quizzes"], ["⚡", st.rxBest, "Reflex streak"], ["🏁", st.spBest, "Sprint record"]]
+  $("#stats").innerHTML = [["⭐", S.xp, "Total XP"], ["🔥", S.streak, "Day streak"], ["📅", S.set.daily ? `${todayMin()}/${S.set.daily}` : todayMin(), "Minutes today"], ["🎧", st.sessions, "Copies"], ["🔤", st.chars, "Chars copied"], ["🎯", avg + "%", "Avg accuracy"],
+    ["🚀", st.maxWpm || "—", "Top WPM 90%+"], ["📻", st.qsos, "QSO quizzes"], ["🎙️", st.turns || 0, "QSOs you ran"], ["🧠", st.heads || 0, "Head copies"], ["⚡", st.rxBest, "Reflex streak"], ["🏁", st.spBest, "Sprint record"]]
     .map(([i, v, n]) => `<div><b>${i} ${v}</b><small>${n}</small></div>`).join("");
   renderWeak(); renderGoal(); renderBackup();
   $("#badges").innerHTML = BADGES.map((b) => `<div class="badge ${S.badges[b.id] ? "" : "locked"}"><i>${b.i}</i><b>${b.n}</b><small>${b.d}</small></div>`).join("");
@@ -148,18 +148,19 @@ $("#sheetDone").addEventListener("click", closeSheet);
 
 function syncSettings() {
   const s = S.set;
-  for (const [id, v] of [["wpm", s.wpm], ["fw", s.fw], ["tone", s.tone], ["vol", s.vol], ["qrn", s.qrn]]) { $("#" + id).value = v; $(`#${id === "vol" ? "vol" : id}Val`).textContent = v; }
-  for (const id of ["qsb", "sfx", "speak", "vvv", "haptic", "autoStep"]) $("#" + id).checked = s[id];
+  for (const [id, v] of [["wpm", s.wpm], ["fw", s.fw], ["tone", s.tone], ["vol", s.vol]]) { $("#" + id).value = v; $(`#${id}Val`).textContent = v; }
+  for (const id of ["sfx", "speak", "vvv", "haptic", "autoStep"]) $("#" + id).checked = s[id];
   $("#goal").value = s.goal || 4; $("#goalVal").textContent = s.goal ? `${s.goal} WPM` : "off";
   $("#goal").setAttribute("aria-valuetext", s.goal ? `${s.goal} WPM` : "off"); // VoiceOver: "off", not "4"
   $$("#themes button").forEach((b) => b.classList.toggle("on", b.dataset.v === s.theme));
+  $$("#dailyGoal button").forEach((b) => b.classList.toggle("on", +b.dataset.v === s.daily));
   document.body.dataset.theme = s.theme;
   $('meta[name="theme-color"]').content = { neon: "#0b0820", tube: "#140904", ocean: "#021022", candy: "#2a0630" }[s.theme] || "#0b0820";
-  Object.assign(Sound.opts, { wpm: s.wpm, fw: Math.min(s.fw, s.wpm), tone: s.tone, vol: s.vol / 100, qrn: s.qrn / 100, qsb: s.qsb });
+  Object.assign(Sound.opts, { wpm: s.wpm, fw: Math.min(s.fw, s.wpm), tone: s.tone, vol: s.vol / 100 });
   if (Sound.master) Sound.master.gain.value = s.vol / 100;
   renderHeader();
 }
-for (const id of ["wpm", "fw", "tone", "vol", "qrn"]) {
+for (const id of ["wpm", "fw", "tone", "vol"]) {
   $("#" + id).addEventListener("input", (e) => {
     const s = S.set, v = +e.target.value, old = s.wpm;
     s[id] = v;
@@ -174,7 +175,12 @@ $("#goal").addEventListener("input", (e) => {
 $("#autoStep").addEventListener("change", (e) => { S.set.autoStep = e.target.checked; save(); });
 $("#tone").addEventListener("change", () => Sound.play("E", { wpm: 15 }));
 $("#wpm").addEventListener("change", () => Sound.play("PARIS"));
-for (const id of ["qsb", "sfx", "speak", "vvv", "haptic"]) $("#" + id).addEventListener("change", (e) => { S.set[id] = e.target.checked; save(); syncSettings(); if (id === "speak" && e.target.checked) { S.set.speak = true; speak("Robot announcer online. Seventy three!"); } if (id === "haptic" && e.target.checked) buzz(2); });
+for (const id of ["sfx", "speak", "vvv", "haptic"]) $("#" + id).addEventListener("change", (e) => { S.set[id] = e.target.checked; save(); syncSettings(); if (id === "speak" && e.target.checked) { S.set.speak = true; speak("Robot announcer online. Seventy three!"); } if (id === "haptic" && e.target.checked) buzz(2); });
+seg("#dailyGoal", (v) => { S.set.daily = +v; save(); syncSettings(); });
+$("#streak").addEventListener("click", () => {
+  const g = S.set.daily, m = todayMin();
+  toast(`${g ? (m >= g ? `📅 Daily goal done: ${m} min today` : `📅 ${m} of ${g} min today`) : `📅 ${m} min today`} · 🔥 ${S.streak} day streak · 🧊 freeze ${freezeReady() ? "ready" : "used this week"}`, 3600);
+});
 seg("#themes", (v) => { S.set.theme = v; save(); syncSettings(); Confetti(40); });
 
 /* ---------- tabs, install hint, share ---------- */
@@ -184,6 +190,7 @@ $(".tabs").addEventListener("click", (e) => {
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
   copyPlayer.stop(); qsoPlayer.stop(); if (RX.on) rxStop("Paused. Tap Start for a fresh round.");
   if (SP.on) spStop();
+  turnStop("Stopped. Tap ▶ Start for a fresh QSO.");
   Sound.stop(); fx("tick"); if (MicDecoder.on || micBusy) micStop();
   if (b.dataset.tab === "me" && meView === "progress") renderMe();
   scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
@@ -217,12 +224,12 @@ $$("[data-close]").forEach((b) => b.addEventListener("click", () => { $("#" + b.
 for (const ev of ["pointerdown", "touchend", "click"]) document.addEventListener(ev, () => Sound.prime(), { once: true, passive: true });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) return;
-  copyPlayer.stop(); qsoPlayer.stop(); keyReset();
+  copyPlayer.stop(); qsoPlayer.stop(); keyReset(); turnStop("Stopped. Tap ▶ Start for a fresh QSO.");
   Sound.idleClose(); // no live audio context left behind (CarPlay)
 });
 
 /* ---------- go ---------- */
-syncSettings(); syncCopyUi(); newCopyText(); newQso(); bandUi(); rxSetUi(); rxPad(); rxHud(); spSetUi(); spHud(); keyNewTarget(); renderChart("letters"); renderHeader();
+syncSettings(); syncCopyUi(); newCopyText(); newQso(); bandUi(); turnUi(); rxSetUi(); rxPad(); rxHud(); spSetUi(); spHud(); keyNewTarget(); renderChart("letters"); renderHeader();
 
 /* ---------- remember the last screen and choices ---------- */
 (() => {
@@ -274,7 +281,6 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
   const pressed = () => {
     $$(".seg button[data-v], .pills button[data-v], .swatches button[data-v]").forEach((b) => b.setAttribute("aria-pressed", b.classList.contains("on")));
     $$(".tabs button").forEach((b) => b.toggleAttribute("aria-current", b.classList.contains("on")));
-    $("#streak").setAttribute("aria-label", `Daily streak ${S.streak} days`);
   };
   document.addEventListener("click", () => setTimeout(pressed, 0));
   pressed();
