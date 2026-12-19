@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=1.21.1">
+<link rel="stylesheet" href="style.css?v=1.22.0">
 </head>
 <body data-theme="neon">
 <canvas id="confetti"></canvas>
@@ -27,7 +27,7 @@
     </div>
   </div>
   <div class="top-right">
-    <div class="streak" id="streak" title="Daily streak" role="img" aria-label="Daily streak">🔥 0</div>
+    <button class="streak" id="streak" aria-label="Daily streak">🔥 0</button>
     <button class="share-btn" id="shareApp" aria-label="Share Dit Dah Dojo">📤</button>
     <button class="chip" id="speedChip" aria-label="Settings: speed, sound, theme and display">20 WPM</button>
   </div>
@@ -61,7 +61,7 @@
         </div>
         <p class="hint hidden" id="weakInfo"></p>
         <div id="kochRow" class="row hidden">
-          <label class="lbl">Koch lesson <b id="kochVal">2</b></label>
+          <label class="lbl">Koch lesson <b id="kochVal">2</b> · <span id="kochRunTxt"></span></label>
           <input type="range" id="kochLesson" min="2" max="41" value="2">
           <div class="koch-chars" id="kochChars"></div>
         </div>
@@ -70,14 +70,21 @@
           <div><label class="lbl">Groups <b id="gcVal">10</b></label><input type="range" id="groupCount" min="3" max="50" value="10"></div>
         </div>
       </div>
+      <div class="lbl" id="copyHowLbl">How you copy</div>
+      <div class="pills" id="copyHow" role="group" aria-labelledby="copyHowLbl">
+        <button data-v="write" class="on">✍️ Write it down</button>
+        <button data-v="head">🧠 Head copy</button>
+      </div>
       <div id="customOpts" class="hidden">
         <textarea id="customText" aria-label="Your own text to play" rows="2" placeholder="Type anything, e.g. CQ CQ DE W6ABC K">CQ CQ DE DL1ABC K</textarea>
       </div>
       <details class="help"><summary>❓ How it works</summary>
-        <p><b>Koch method</b> (pick <b>Koch</b> above): you learn every letter at full speed from day one, starting with only two, K and M. Score 90% or better on a check and the next letter unlocks, one at a time, through all 40 lessons (K M U R E S N A P T L W I . J Z = F O Y , V G 5 / Q 9 2 H 3 8 B ? 4 7 C 1 D 6 0 X). Hearing whole sound patterns at speed beats counting dits, so you never have to unlearn a slow habit. Drag the lesson slider to jump ahead or go back.</p>
+        <p><b>Koch method</b> (pick <b>Koch</b> above): you learn every letter at full speed from day one, starting with only two, K and M. Score 90% or better on 50 characters in a row (one long check or a few shorter ones) and the next letter unlocks, one at a time, through all 40 lessons (K M U R E S N A P T L W I . J Z = F O Y , V G 5 / Q 9 2 H 3 8 B ? 4 7 C 1 D 6 0 X). Hearing whole sound patterns at speed beats counting dits, so you never have to unlearn a slow habit. Drag the lesson slider to jump ahead or go back.</p>
         <p><b>Groups</b>: random letters (5 per group, change it with the slider) in blocks, the classic drill. <b>Words</b>: common words and ham words. <b>Callsigns</b>: random calls like a pileup. <b>My text</b>: plays whatever you type.</p>
         <p><b>How to drill</b>: tap ▶, write what you hear in the box (skip what you miss, don't stop), then ✅ Check. Green = right, red = wrong, grey = missed. 🐢 🐇 change the speed. VVV and BT at the start is the usual "tuning up" call, turn it off in settings.</p>
+        <p><b>🧠 Head copy</b>: the next step after Koch. Each word, call or group plays on its own; don't write, just listen and decode it in your head, then say whether you got it. 🔁 Again plays it once more. It's how operators follow a real QSO.</p>
         <p><b>🎯 My weak ones</b>: the wolf keeps track of every character you miss in Copy, Reflex and Call Sprint, and these groups bring up your weakest ones much more often. As you get them right they fade out of the drill.</p>
+        <p><b>📡 Band</b> (under the player, the same on QSO and Call Sprint): <b>Noise</b> is band hiss, <b>QRM</b> puts other stations' Morse a little off frequency, <b>QSB</b> makes the signal swell and sink. Each one adds 25% to the XP.</p>
         <p><b>Farnsworth</b> (tap the WPM button at the top): letters stay at full speed but with extra space between them. Lower the second speed to give your brain time while keeping the sound of each letter fast.</p>
         <p><b>🎯 Speed goal</b> (same place): pick the speed you're aiming for. Each copy you score 90% or better on adds 1 WPM to the effective speed (the spacing shrinks first, then the letters get faster), two copies under 60% in a row take 1 WPM back. Me shows the climb as a chart.</p></details>
     </div>
@@ -94,10 +101,29 @@
         <button class="ghost" data-act="reveal">👀 Reveal</button>
         <button class="ghost" data-act="share">📤 Share</button>
       </div>
+      <div class="pills band" id="copyBand" role="group" aria-label="Band conditions">
+        <span class="band-lbl">📡 Band</span>
+        <button data-v="noise">🌫️ Noise</button>
+        <button data-v="qrm">📻 QRM</button>
+        <button data-v="qsb">🌊 QSB</button>
+      </div>
       <div class="reveal-text blurred" data-out="text"></div>
     </div>
 
-    <div class="card">
+    <div class="card head-card hidden" id="headCard">
+      <div class="head-top"><span id="headN">1 / 10</span><span id="headScore">✅ 0</span></div>
+      <div class="head-item" id="headItem" aria-live="polite">🧠 Listen, don't write</div>
+      <button class="big" id="headPlay">▶ Play the first one</button>
+      <div class="row two hidden" id="headJudge">
+        <button class="ghost" id="headMiss">❌ Missed it</button>
+        <button class="big" id="headGot">✅ Got it</button>
+      </div>
+      <button class="ghost" id="headAgain">🔁 Again</button>
+      <div id="headLog" class="splog"></div>
+      <div id="headResult"></div>
+    </div>
+
+    <div class="card" id="writeCard">
       <label class="lbl">Type what you hear</label>
       <textarea id="copyInput" aria-label="Type what you hear" rows="3" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Copy it here..."></textarea>
       <button class="big" id="copyCheck">✅ Check my copy</button>
@@ -115,9 +141,14 @@
         <button data-v="short">Quick 5NN</button>
         <button data-v="contest">Contest</button>
       </div>
+      <div class="pills" id="qsoRole" role="group" aria-label="Listen or take part">
+        <button data-v="listen" class="on">👂 Listen in</button>
+        <button data-v="turn">🎙️ Your turn</button>
+      </div>
       <details class="help"><summary>❓ How it works</summary>
+        <p><b>🎙️ Your turn</b>: you are the second station. The other op calls and sends; when it's your turn, type your reply and tap Send (answer their CQ with their call and yours, then give a report, your name and QTH, and so on, like the sample QSOs in the guide). Each reply is checked for what a real op would send, then you log the contact. 🔁 Again replays their last over.</p>
         <p>Two stations have a full contact in Morse. ▶ to listen, 👀 Transcript to see it with the meaning of each part, 🧠 Quiz to test what you caught (name, QTH = location, RST = signal report, rig, weather).</p>
-        <p><b>📡 Band</b>: <b>QRM</b> puts other stations' Morse a little off frequency, <b>QSB</b> makes the signal swell and sink like real QSB. A light band hiss comes along with them.</p>
+        <p><b>📡 Band</b>: <b>Noise</b> is band hiss, <b>QRM</b> puts other stations' Morse a little off frequency, <b>QSB</b> makes the signal swell and sink like real QSB. A light hiss comes along with QRM and QSB. Each one adds 25% to the quiz XP. The same toggles work on Copy and Call Sprint.</p>
         <p><b>Rag chew</b>: a relaxed, long chat. <b>Quick 5NN</b>: the short exchange most DX contacts use (5NN means 599, a perfect report). <b>Contest</b>: just call, report and serial number, fast. Me › 📖 Chart &amp; guide has the lingo, Q codes and prosigns.</p></details>
     </div>
     <div class="player card" id="qsoPlayer">
@@ -134,10 +165,23 @@
       </div>
       <div class="pills band" id="qsoBand" role="group" aria-label="Band conditions">
         <span class="band-lbl">📡 Band</span>
+        <button data-v="noise">🌫️ Noise</button>
         <button data-v="qrm">📻 QRM</button>
         <button data-v="qsb">🌊 QSB</button>
       </div>
       <div class="reveal-text blurred qso-text" data-out="text"></div>
+    </div>
+    <div class="card hidden" id="turnCard">
+      <h3>🎙️ You are <b id="turnMe"></b></h3>
+      <p class="hint" id="turnInfo"></p>
+      <div class="turn-log" id="turnLog"></div>
+      <div class="rx-msg" id="turnMsg"></div>
+      <input id="turnInput" aria-label="Your reply" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Your reply" enterkeyhint="send">
+      <div class="row two">
+        <button class="ghost" id="turnAgain">🔁 Again</button>
+        <button class="big" id="turnGo">▶ Start</button>
+      </div>
+      <div id="turnResult"></div>
     </div>
     <div class="card hidden" id="quizCard">
       <h3>🧠 Pop quiz, OM!</h3>
@@ -199,6 +243,7 @@
         </div>
         <div class="pills band" id="spBand" role="group" aria-label="Band conditions">
           <span class="band-lbl">📡 Band</span>
+          <button data-v="noise">🌫️ Noise</button>
           <button data-v="qrm">📻 QRM</button>
           <button data-v="qsb">🌊 QSB</button>
           <button data-v="pile">👥 Pileup</button>
@@ -231,6 +276,7 @@
           <div class="key-text" id="keyText"></div>
         </div>
         <div class="key-meter"><div id="keyWpm">Your speed: — WPM</div></div>
+        <div class="key-fist" id="keyFist" aria-live="polite"></div>
         <div id="straightKey" class="keyarea">
           <button class="straight" id="skBtn"><span>TAP &amp; HOLD</span></button>
         </div>
@@ -242,6 +288,7 @@
         </div>
         <details class="help"><summary>❓ How it works</summary>
           <p><b>🔑 Key</b>: a straight key. A short tap is a dit, hold about three times as long for a dah. Leave a gap of about three dits between letters and seven between words, and the wolf decodes it live and shows your speed.</p>
+          <p><b>✋ Your fist</b> (straight key): after a few letters the wolf measures your timing. Dahs should be 3 dits long, the gap inside a letter 1 dit and the gap between letters 3 dits, and it tells you which one to work on.</p>
           <p><b>🏓 Paddles</b>: iambic paddles. Hold DIT for a stream of dits, DAH for dahs, both together to alternate (for C, K, Y…). The app sets the timing, you just pick the order.</p>
           <p><b>🎙️ Mic</b>: hold the phone near a radio or speaker and it writes down the Morse it hears. If noise shows up as E and T, lower the sensitivity; if your signal is steady, 🔒 lock the tone.</p>
           <p>🎲 New gives you something to send, 🔊 plays it so you know how it should sound.</p></details>
@@ -277,7 +324,7 @@
         <p><b>A–Z + 0–9</b> mixes letters and numbers together.</p>
         <p><b>🎯 Weak</b> (in both games) drills the characters you miss most, tracked across Copy, Reflex and Call Sprint. Me › 🎯 Weak letters shows the list.</p>
         <p><b>🏁 Call Sprint</b>: 25 callsigns like a contest pileup. Type what you heard and press ✅ Submit (or Go on the keyboard). Right = more points and faster, wrong = slower. 🔁 Again replays it for half the points. Pick A–Z, 0–9 or A–Z + 0–9 instead of callsigns to sprint through random 3 to 5 character groups.</p>
-        <p><b>📡 Band</b> makes it real: <b>QRM</b> (other stations nearby), <b>QSB</b> (deep fading) and <b>Pileup</b> (2 to 4 other callers on top of yours; copy the loudest steady one, its pitch is your tone). Each one adds 25% to your points.</p></details></div>
+        <p><b>📡 Band</b> makes it real: <b>Noise</b> (band hiss), <b>QRM</b> (other stations nearby), <b>QSB</b> (deep fading) and <b>Pileup</b> (2 to 4 other callers on top of yours; copy the loudest steady one, its pitch is your tone). Each one adds 25% to your points.</p></details></div>
   </section>
 
   <!-- ===== SLEEP ===== -->
@@ -361,8 +408,7 @@
       <div class="card">
         <h3>💾 My settings</h3>
         <p class="hint" id="slSaved">✅ Saved on this phone automatically</p>
-        <button class="ghost" id="slLink">🔗 Copy my settings link</button>
-        <p class="hint">Open the link in Safari, the hub or the home-screen app and all your sleep settings (incl. text size) come back.</p>
+        <p class="hint">To move them to another phone, or between Safari and the Home Screen app, use 💾 Backup on the Me tab: it keeps your sleep settings too.</p>
       </div>
       <button class="big" id="slStart2">🌙 Start sleep session</button>
     </details>
@@ -437,7 +483,7 @@
     <button class="big" id="shareApp2">📤 Share Dit Dah Dojo with a friend</button>
     <button class="ghost danger" id="resetAll">🗑️ Reset progress</button>
     </div>
-    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.21.1 · 73 de Dit Dah Dojo</p>
+    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.22.0 · 73 de Dit Dah Dojo</p>
   </section>
 </main>
 
@@ -453,11 +499,14 @@
       <div class="row"><label class="lbl">🎯 Speed goal (effective) <b id="goalVal">off</b></label><input type="range" id="goal" min="4" max="50" value="4"></div>
       <div class="toggles"><label><input type="checkbox" id="autoStep" checked> 📈 Step up by itself: 90%+ on a copy adds 1 WPM until the goal</label></div>
     </div>
+    <div class="lbl">📅 Daily practice goal</div>
+    <div class="pills" id="dailyGoal" role="group" aria-label="Daily practice goal">
+      <button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="15">15 min</button><button data-v="20">20 min</button><button data-v="30">30 min</button><button data-v="0">Off</button>
+    </div>
+    <p class="hint">The ring by 🔥 fills as you practise (Sleep doesn't count). Reaching it keeps your streak going, and one missed day a week is forgiven 🧊.</p>
     <div class="row"><label class="lbl">Tone <b id="toneVal">600</b> Hz</label><input type="range" id="tone" min="300" max="1000" step="10" value="600"></div>
     <div class="row"><label class="lbl">Volume <b id="volVal">100</b>% · above 100 is boost 🔊</label><input type="range" id="vol" min="0" max="200" step="5" value="100"></div>
-    <div class="row"><label class="lbl">Band noise (QRN) <b id="qrnVal">0</b>%</label><input type="range" id="qrn" min="0" max="100" value="0"></div>
     <div class="toggles">
-      <label><input type="checkbox" id="qsb"> 🌊 QSB fading</label>
       <label><input type="checkbox" id="sfx" checked> 🎺 Fun sound effects</label>
       <label><input type="checkbox" id="speak"> 🤖 Robot reads answers</label>
       <label><input type="checkbox" id="vvv" checked> 📣 Start with "VVV"</label>
@@ -507,12 +556,16 @@
   <button data-tab="me"><i>🏆</i>Me</button>
 </nav>
 
-<script src="morse.js?v=1.21.1"></script>
-<script src="dsp.js?v=1.21.1"></script>
-<script src="decoder.js?v=1.21.1"></script>
-<script src="lingo.js?v=1.21.1"></script>
-<script src="app.js?v=1.21.1"></script>
-<script src="viz.js?v=1.21.1"></script>
-<script src="sleep.js?v=1.21.1"></script>
+<script src="morse.js?v=1.22.0"></script>
+<script src="dsp.js?v=1.22.0"></script>
+<script src="decoder.js?v=1.22.0"></script>
+<script src="lingo.js?v=1.22.0"></script>
+<script src="app.js?v=1.22.0"></script>
+<script src="copy.js?v=1.22.0"></script>
+<script src="qso.js?v=1.22.0"></script>
+<script src="games.js?v=1.22.0"></script>
+<script src="me.js?v=1.22.0"></script>
+<script src="viz.js?v=1.22.0"></script>
+<script src="sleep.js?v=1.22.0"></script>
 </body>
 </html>

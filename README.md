@@ -20,5 +20,5 @@ Open it in Safari, tap **Share → Add to Home Screen**, and it runs full screen
 - 💾 Backup and restore: save your progress to a file (Files or iCloud Drive) so a Safari data wipe can't take it
 - 🏆 XP, ranks, badges, daily streak, themes, Farnsworth, QRN and QSB
 
-Plain static files: `index.html`, `style.css`, `morse.js` (Morse table, sound, generators), `dsp.js` (tone filter, runs in an AudioWorklet), `decoder.js` (adaptive mic decoder), `app.js` (UI), `sw.js` (offline).
-Release: bump the `?v=` params and the footer version in `index.html`, and `CACHE` + `FILES` in `sw.js`.
+Plain static files: `index.html`, `style.css`, `morse.js` (Morse table, sound, generators), `dsp.js` (tone filter, runs in an AudioWorklet), `decoder.js` (adaptive mic decoder), `lingo.js` (guide), `app.js` (shared state, XP, player, weak letters, speed goal), `copy.js`, `qso.js`, `games.js` (Reflex, Call Sprint, key, mic), `me.js` (Me, settings, tabs, start-up), `viz.js` (signal display), `sleep.js`, `sw.js` (offline).
+Release: `node tools/release.js 1.22.0` sets the version in `index.html` and `sw.js`. Test: `node tools/smoke/smoke.js` (iPhone 13 in headless Chrome, needs Playwright) and `node tools/decoder-bench/bench.js`.

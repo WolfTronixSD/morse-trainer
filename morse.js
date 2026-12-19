@@ -100,7 +100,7 @@ const Sound = {
   ctx: null, master: null, an: null, current: null, keyOsc: null,
   toneBus: null, toneOn: false, // toneOn: is a Morse tone sounding right now (drives the lamp, tape and flash)
   el: null, fxEl: null, primed: false, closeT: 0,
-  opts: { wpm: 20, fw: 20, tone: 600, vol: 1, qrn: 0, qsb: false },
+  opts: { wpm: 20, fw: 20, tone: 600, vol: 1 },
 
   // the signal display reads this: the clip while one plays, else the live context (key)
   get analyser() { return (this.current && this.current.an) || this.an; },
@@ -220,19 +220,16 @@ const Sound = {
       for (let i = Math.max(0, a); i < b && i < n; i++) x[i] += Math.sin(w * i) * Math.min(1, (i - a) / r, (b - i) / r) * amp * (fade ? fade(i) : 1);
     }
   },
-  // Morse clip: tone with 5 ms edges, optional fading (QSB) and band noise (QRN), then volume and limiter.
-  // band (Call Sprint and QSOs): qrm = other stations near the frequency, qsb = deep fading,
-  // pile = other callers sending their calls on top of the one you have to copy
+  // Morse clip: tone with 5 ms edges, the band conditions, then volume and limiter.
+  // band (Copy, QSOs and Call Sprint): noise = band hiss (QRN), qrm = other stations near the
+  // frequency, qsb = deep fading, pile = other callers sending their calls on top of yours
   render(p, lead, band = {}) {
     const o = this.opts, R = WAV_RATE, n = Math.ceil((lead + p.total + 0.15) * R), x = new Float32Array(n);
     const rise = 0.005, w = (2 * Math.PI * o.tone) / R;
-    const qsb = o.qsb && p.total > 1, ph = Math.random() * 6, qw = ((0.15 + Math.random() * 0.2) * 2 * Math.PI) / R;
     const deep = band.qsb ? this.deepFade() : null;
     if (!o.mute) for (const s of p.tones) {
       const a = Math.round((lead + s.t) * R), b = Math.round((lead + s.t + s.d) * R), r = rise * R;
-      // fading (QSB) only touches the tone, like the old gain node did
-      const fade = qsb ? 0.55 + 0.45 * Math.sin(ph + (a - lead * R) * qw) : 1;
-      for (let i = a; i < b && i < n; i++) x[i] = Math.sin(w * i) * Math.min(1, (i - a) / r, (b - i) / r) * fade * (deep ? deep(i) : 1);
+      for (let i = a; i < b && i < n; i++) x[i] = Math.sin(w * i) * Math.min(1, (i - a) / r, (b - i) / r) * (deep ? deep(i) : 1);
     }
     if (!o.mute && (band.qrm || band.pile)) {
       const wpm = p.wpm || this.opts.wpm, side = () => (Math.random() < 0.5 ? -1 : 1);
@@ -259,7 +256,7 @@ const Sound = {
         }
       }
     }
-    const qrn = Math.max(o.qrn, band.qrm || band.pile || band.qsb ? 0.12 : 0); // a real band always hisses a little
+    const qrn = band.noise ? 0.3 : band.qrm || band.pile || band.qsb ? 0.12 : 0; // a real band always hisses a little
     if (qrn > 0) { // white noise through a 700 Hz bandpass (Q 0.8), fading in like before
       const w0 = (2 * Math.PI * 700) / R, al = Math.sin(w0) / (2 * 0.8), a0 = 1 + al;
       const b0 = al / a0, b2 = -al / a0, a1 = (-2 * Math.cos(w0)) / a0, a2 = (1 - al) / a0;
