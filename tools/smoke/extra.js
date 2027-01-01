@@ -96,4 +96,83 @@ module.exports = async ({ page, tab, S, ok }) => {
   await page.reload(); await page.waitForTimeout(400);
   s = await S();
   ok(s.games.band.noise && s.games.band.qsb && !("qrn" in s.set) && !("qsb" in s.set), "Upgrade: the old QRN and QSB settings move to the Band row");
+
+  // ---- v1.23 mix-ups
+  await ev(() => { S.stats.mix = {}; noteAlign(align("B", "6").ops); noteAlign(align("AB", "A6").ops); noteMix("V", "4"); });
+  let mp = await ev(() => mixPairs());
+  ok(mp.length === 1 && mp[0].txt === "B heard as 6" && mp[0].n === 2, "Mix-ups: B typed as 6 twice is a pair");
+  await ev(() => { noteMix("V", "4"); });
+  const mt = await ev(() => mixText(5, 6));
+  ok(mt.split(" ").every((g) => /^[B6]+$|^[V4]+$/.test(g) && (g.includes("B") ? g.includes("6") : g.includes("V") && g.includes("4"))), `Mix-ups: drill groups put each pair side by side (${mt})`);
+  await tab("copy");
+  await page.click('#charSet button[data-v="mix"]');
+  ok(/^[B6V4 ]+$/.test(await ev(() => copyText)), "Mix-ups: 🔀 My mix-ups in Copy drills the pairs");
+  ok((await page.textContent("#weakInfo")).includes("Side by side"), "Mix-ups: Copy says which pairs");
+  await page.click('#charSet button[data-v="letters"]');
+  await ev(() => { for (let i = 0; i < 8; i++) noteChar("B", true); });
+  ok(await ev(() => !mixPairs().some((p) => p.a === "B" || p.b === "B")), "Mix-ups: getting B right wears the pair away");
+  await tab("me"); await page.click('#meView button[data-v="progress"]');
+  ok((await page.$$("#mixList [data-pair]")).length === 1, "Mix-ups: Me lists the pairs");
+
+  // ---- v1.23 my station
+  await page.fill("#me_call", "w6 wlf!"); await page.fill("#me_name", "wolf"); await page.fill("#me_qth", "san diego");
+  await page.dispatchEvent("#me_qth", "change");
+  s = await S();
+  ok(s.me.call === "W6WLF" && s.me.name === "WOLF" && s.me.qth === "SAN DIEGO", "My station: saved clean and in capitals");
+  ok((await page.textContent("#stationSum")).includes("W6WLF"), "My station: Me shows it");
+  const qf = await ev(() => { qsoKind = "rag"; newQso(); return qso.facts; });
+  ok(qf.b.call === "W6WLF" && qf.b.name === "WOLF" && qf.b.qth === "SAN DIEGO" && qf.a.call !== "W6WLF", "My station: the QSO calls you");
+  ok(await ev(() => qso.text.includes("W6WLF") && qso.text.includes("WOLF")), "My station: your call and name are in the QSO Morse");
+  ok(await ev(() => { S.copy.mode = "calls"; newCopyText(); const t = copyText; S.copy.mode = "groups"; newCopyText(); return t.split(" ").includes("W6WLF"); }), "My station: Copy › Callsigns has your call");
+  ok(await ev(() => { S.games.spSet = "calls"; SP.meAt = [4]; SP.n = 3; return spTarget() === "W6WLF"; }), "My station: Call Sprint sends your call");
+  await ev(() => { S.me = { call: "", name: "", qth: "" }; });
+
+  // ---- v1.23 common words at speed
+  await tab("games");
+  await page.click('#gameMode button[data-v="words"]');
+  ok(await page.isVisible("#wordGame") && !(await page.isVisible("#reflexGame")), "Words: its game shows");
+  await ev(() => { S.games.wordLesson = 1; S.games.wordWpm = 35; wdUi(); });
+  await page.click("#wdStart");
+  const cur = await ev(() => WD.cur), lesson1 = await ev(() => TOP_WORDS.slice(0, 10));
+  ok((await page.$$("#wdPad button")).length === 4 && lesson1.includes(cur), "Words: a lesson 1 word with four choices");
+  await page.click(`#wdPad button[data-w="${cur}"]`);
+  ok(await ev(() => WD.right === 1 && S.stats.words[WD.cur][0] === 1), "Words: the right word counts");
+  await ev(() => { WD.n = 20; WD.right = 19; wdEnd(); });
+  ok((await S()).games.wordLesson === 2 && (await page.textContent("#wdMsg")).includes("Lesson 2"), "Words: 19 of 20 opens lesson 2");
+  await page.click('#gameMode button[data-v="reflex"]');
+
+  // ---- v1.23 two-minute warm-up
+  await tab("copy");
+  await ev(() => { S.stats.warmDay = ""; Object.assign(S.copy, { mode: "groups", chars: "koch", koch: 5, how: "write" }); S.ui.kochRun = 45; syncCopyUi(); warmUi(); });
+  await page.click("#warmGo");
+  const wt = await ev(() => copyText);
+  ok(await ev(() => copyWarm) && wt.split(" ").length >= 8, `Warm-up: one tap builds groups, words and a call (${wt})`);
+  await ev(() => copyPlayer.stop());
+  await page.fill("#copyInput", wt); await page.click("#copyCheck");
+  s = await S();
+  ok((await page.textContent("#copyResult")).includes("warm-up bonus") && s.stats.warmDay === (await ev(() => today())), "Warm-up: checking it pays the daily bonus");
+  ok(s.copy.koch === 5, "Warm-up: it doesn't count toward a Koch letter");
+  ok((await page.textContent("#warmGo")).includes("done today"), "Warm-up: the button says it's done today");
+  await ev(() => { S.copy.chars = "letters"; syncCopyUi(); newCopyText(); });
+
+  // ---- v1.23 Sleep: iOS cutting the sound (a call or Siri) pauses and replays the same sentence
+  await tab("sleep");
+  await ev(() => { S.sleep.bikeRep = 0; });
+  await page.click("#slBike");
+  await page.waitForFunction(() => Sleep.clip && !Sound.slEl.paused && Sound.slEl.currentTime > 0.5, null, { timeout: 10000 });
+  const was = await ev(() => [Sleep.count, Sleep.cur.text]);
+  await ev(() => Sound.slEl.pause()); // what iOS does when a call comes in
+  await page.waitForTimeout(600);
+  ok(await ev(() => Sleep.paused && Sleep.interrupted), "Sleep: iOS pausing the Morse pauses Sleep");
+  ok((await page.textContent("#nPhase")).includes("call"), "Sleep: the night screen says it's paused for a call");
+  await page.waitForFunction(() => !Sleep.paused, null, { timeout: 12000 });
+  await page.waitForTimeout(300);
+  const now = await ev(() => [Sleep.count, Sleep.cur.text, Sound.slEl.currentTime, Sound.slEl.paused]);
+  ok(now[0] === was[0] && now[1] === was[1] && now[2] < 1.5 && !now[3], "Sleep: when the sound comes back, the same sentence plays again from its start");
+  await ev(() => Sleep.pause(true));
+  await page.waitForTimeout(600);
+  ok(await ev(() => Sleep.paused && !Sleep.interrupted), "Sleep: your own ⏸ is not taken for a call");
+  await page.waitForTimeout(3500);
+  ok(await ev(() => Sleep.paused), "Sleep: and it stays paused");
+  await ev(() => Sleep.stop(false));
 };

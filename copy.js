@@ -2,23 +2,60 @@
 "use strict";
 
 /* ---------- COPY tab ---------- */
-let copyText = "", copyScored = "";
+let copyText = "", copyScored = "", copyWarm = false;
 function newCopyText() {
   const c = S.copy;
+  copyWarm = false;
   if (c.mode === "groups") {
     if (c.chars === "weak") copyText = weakText(c.size, c.count);
+    else if (c.chars === "mix") copyText = mixText(c.size, c.count) || weakText(c.size, c.count);
     else copyText = groups(c.chars === "koch" ? kochSet(c.koch) : SETS[c.chars], c.size, c.count);
   } else if (c.mode === "words") copyText = Array.from({ length: c.count }, () => pick(WORDS)).join(" ");
-  else if (c.mode === "calls") copyText = Array.from({ length: Math.max(3, Math.round(c.count / 2)) }, callsign).join(" ");
+  else if (c.mode === "calls") {
+    const calls = Array.from({ length: Math.max(3, Math.round(c.count / 2)) }, callsign), me = myStation();
+    if (me) calls[rnd(calls.length)] = me.call; // v1.23: your own call is in every set, somewhere
+    copyText = calls.join(" ");
+  }
   else copyText = ($("#customText").value || "CQ").toUpperCase().trim();
+  showCopyText();
+}
+function showCopyText() {
   copyPlayer.out.innerHTML = spanify(copyText);
   copyPlayer.out.classList.add("blurred");
   $("#copyResult").innerHTML = "";
   $("#copyInput").value = "";
   headReset();
 }
+
+/* ---------- two-minute daily warm-up (v1.23) ---------- */
+// One tap: two groups of your weak letters, a group of your mix-ups if you have any, a few
+// common words and one callsign. Write it down and check it like any copy. Once a day it pays a bonus.
+const WARM_XP = 20;
+function warmText() {
+  const c = S.copy, base = c.chars === "koch" ? kochSet(c.koch) : SETS.letters;
+  const parts = [weakReady() ? weakText(5, 2) : groups(base, 5, 2)];
+  const mx = mixText(5, 1); if (mx) parts.push(mx);
+  parts.push(shuffle(TOP_WORDS.slice(0, Math.max(3, S.games.wordLesson || 1) * 10)).slice(0, 4).join(" "));
+  parts.push(callsign());
+  return parts.join(" ");
+}
+function warmUi() {
+  const done = S.stats.warmDay === today();
+  $("#warmGo").innerHTML = done ? "☀️ Warm-up done today ✅ <small>tap for another</small>" : `☀️ Two-minute warm-up <small>+${WARM_XP} XP once a day</small>`;
+  $("#warmGo").classList.toggle("done", done);
+}
+function warmStart() {
+  copyPlayer.stop(); Sound.stop();
+  copyText = warmText(); copyWarm = true; copyScored = "";
+  showCopyText();
+  fx("tick");
+  toast("☀️ Warm-up: weak letters, a few words and a callsign. Write it down, then ✅ Check.", 3200);
+  $("#copyPlayer").scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+  if (S.copy.how === "head") headPlay(); else copyPlayer.play();
+}
+$("#warmGo").addEventListener("click", warmStart);
 const copyPlayer = makePlayer($("#copyPlayer"), {
-  getText: () => { if (S.copy.mode === "custom") { const t = ($("#customText").value || "CQ").toUpperCase().trim(); if (t !== copyText) newCopyText(); } return copyText; },
+  getText: () => { if (copyWarm) return copyText; if (S.copy.mode === "custom") { const t = ($("#customText").value || "CQ").toUpperCase().trim(); if (t !== copyText) newCopyText(); } return copyText; },
   render: (out, text) => { out.innerHTML = spanify(text); },
   prefix: () => (S.set.vvv ? "VVV <BT> " : ""),
   band: () => bandOpts("copy"),
@@ -38,8 +75,9 @@ function syncCopyUi() {
   $("#charSet").parentElement.querySelector(".lbl").classList.toggle("hidden", c.mode !== "groups");
   $("#charSet").classList.toggle("hidden", c.mode !== "groups");
   $("#kochRow").classList.toggle("hidden", !(c.mode === "groups" && c.chars === "koch"));
-  const wk = c.mode === "groups" && c.chars === "weak";
-  $("#weakInfo").classList.toggle("hidden", !wk);
+  const wk = c.mode === "groups" && c.chars === "weak", mx = c.mode === "groups" && c.chars === "mix";
+  $("#weakInfo").classList.toggle("hidden", !wk && !mx);
+  if (mx) { const ps = mixPairs(4); $("#weakInfo").textContent = ps.length ? `🔀 Side by side: ${ps.map((p) => `${p.a} and ${p.b}`).join(", ")}` : "🔀 No mix-ups yet. When you type one character for another, the pair lands here. Until then you get your weak ones."; }
   if (wk) $("#weakInfo").textContent = weakReady() ? `🎯 Mostly ${weakList(6).map(([ch]) => ch).join(" ")} with a few others mixed in` : "🎯 Not enough to go on yet: copy a few groups first. Until then you get a mix of everything you've heard.";
   $("#groupSize").parentElement.classList.toggle("hidden", c.mode !== "groups");
   $("#customOpts").classList.toggle("hidden", c.mode !== "custom");
@@ -101,19 +139,21 @@ function scoreCopy() {
   const st = S.stats;
   const eff = effWpm(); // v1.22: speed credit is the effective (Farnsworth) speed, like the speed goal
   const gainFull = right * (eff / 10) * (pct === 100 ? 1.5 : 1) * bandBonus("copy");
-  const gain = firstTry ? gainFull : 0; // a re-check shows the score but doesn't pay again
+  let gain = firstTry ? gainFull : 0; // a re-check shows the score but doesn't pay again
+  const warmBonus = firstTry && copyWarm && st.warmDay !== today();
+  if (warmBonus) { gain += WARM_XP; st.warmDay = today(); st.warmups = (st.warmups || 0) + 1; warmUi(); }
   if (firstTry) {
   noteAlign(ops);
   st.sessions++; st.chars += right; if (pct === 100) st.perfect++;
   if (pct >= 90) st.maxWpm = Math.max(st.maxWpm, eff);
-  stepSpeed(pct, kochProgress(pct, want.replace(/ /g, "").length));
+  stepSpeed(pct, !copyWarm && kochProgress(pct, want.replace(/ /g, "").length)); // a warm-up isn't a Koch lesson
   st.history = [...st.history, pct].slice(-20);
   }
   $("#copyResult").innerHTML = `<div class="result">
     <div class="score-big">${pct}%</div>
     <div class="quip">${pick(QUIPS[band])}</div>
     <div class="diff">${diff}</div>
-    <div class="xp-gain">${firstTry ? `+${Math.round(gain)} XP` : "Re-check: no extra XP"}</div></div>`;
+    <div class="xp-gain">${firstTry ? `+${Math.round(gain)} XP${warmBonus ? ` · ☀️ warm-up bonus ${WARM_XP}` : ""}` : "Re-check: no extra XP"}</div></div>`;
   copyPlayer.out.classList.remove("blurred");
   if (pct >= 90) { fx("good"); Confetti(pct === 100 ? 160 : 70, pct === 100 ? "💯" : "✨"); } else fx(pct >= 50 ? "tick" : "bad");
   addXp(gain);
@@ -176,8 +216,9 @@ function headJudge(ok) {
 function headDone() {
   const n = H.items.length, pct = Math.round((H.got / n) * 100), first = H.paid !== copyText;
   H.paid = copyText;
-  const xp = first ? H.gotChars * (effWpm() / 10) * bandBonus("copy") : 0;
+  let xp = first ? H.gotChars * (effWpm() / 10) * bandBonus("copy") : 0;
   if (first) { S.stats.heads = (S.stats.heads || 0) + 1; S.stats.chars += H.gotChars; }
+  if (first && copyWarm && S.stats.warmDay !== today()) { xp += WARM_XP; S.stats.warmDay = today(); S.stats.warmups = (S.stats.warmups || 0) + 1; warmUi(); }
   const band = pct === 100 ? 100 : pct >= 90 ? 90 : pct >= 70 ? 70 : pct >= 40 ? 40 : 0;
   $("#headResult").innerHTML = `<div class="result"><div class="score-big">${H.got}/${n}</div><div class="quip">${pick(QUIPS[band])}</div><div class="xp-gain">${first ? `+${Math.round(xp)} XP` : "Again: no extra XP"}</div></div>`;
   $("#headPlay").textContent = "🎲 New set"; $("#headPlay").classList.remove("hidden");

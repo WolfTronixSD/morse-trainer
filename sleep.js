@@ -283,7 +283,71 @@ const Sleep = {
     this.mins = 0;
     this.minuteTimer = setInterval(() => { if (!this.paused) { S.stats.sleepMin++; addXp(++this.mins <= SLEEP_XP_MIN ? 2 : 0, { streak: false }); } }, 60000);
     this.prev = null;
+    this.interrupted = false;
+    this.watchCuts();
     this.remote(true);
+  },
+
+  // v1.23: a phone call, Siri or another app taking the sound. iOS pauses the <audio> players
+  // by itself and nothing told Sleep, so the sentence's backup timer moved on and the story
+  // skipped ahead. Now Sleep notices, pauses right there (the sleep timer waits too), and when
+  // the sound comes back it plays the cut-off sentence again from its start.
+  watchCuts() {
+    if (this.watching) return;
+    this.watching = true;
+    for (const el of [Sound.bgEl, Sound.bg2El, Sound.slEl]) {
+      // the state is checked a moment later: a clip ending or a new one loading also fires "pause"
+      el.addEventListener("pause", () => setTimeout(() => this.checkCut(), 300));
+      // iOS (or a retry below) got a player going again: carry on once it has kept playing for 1 s
+      el.addEventListener("play", () => setTimeout(() => { if (this.interrupted && !el.paused) this.comeBack(); }, 1000));
+    }
+    const as = navigator.audioSession; // Safari 17+: says outright when a call or Siri takes the sound
+    if (as && "state" in as) {
+      try {
+        as.addEventListener("statechange", () => {
+          if (as.state === "interrupted") this.cut();
+          else if (this.interrupted) this.comeBack();
+        });
+      } catch {}
+    }
+  },
+  // which players should be playing right now
+  liveEls() {
+    const out = [this.bedQuiet ? Sound.bgEl : this.bedEls()[this.bedK % 2]];
+    const c = this.clip, el = Sound.slEl;
+    if (c && el.dataset.url === c.url && !el.ended && el.currentTime < c.total - 0.1) out.push(el);
+    return out;
+  },
+  checkCut() {
+    if (!this.on || this.paused) return;
+    if (this.liveEls().some((el) => el.paused && !el.ended)) this.cut();
+  },
+  cut() {
+    if (!this.on || this.paused) return;
+    this.pause(true);
+    this.interrupted = true; // after pause(true), which clears it for a ⏸ you pressed yourself
+    this.onPause && this.onPause();
+    this.retryN = 0; this.retry();
+  },
+  // Not every iPhone says when the call is over, so now and then try to start the background
+  // player again. During a call iOS refuses; once it plays for a second, comeBack() runs.
+  retry() {
+    clearTimeout(this.retryT);
+    if (!this.on || !this.interrupted) return;
+    this.retryT = setTimeout(() => {
+      if (!this.on || !this.interrupted) return;
+      if (navigator.audioSession?.state !== "interrupted") {
+        const el = this.bedQuiet ? Sound.bgEl : this.bedEls()[this.bedK % 2];
+        el.play().catch(() => {});
+      }
+      this.retry();
+    }, Math.min(15000, 3000 + 1000 * this.retryN++));
+  },
+  comeBack() {
+    if (!this.on || !this.interrupted) return;
+    this.pause(false);
+    this.onPause && this.onPause();
+    this.onBack && this.onBack();
   },
 
   // v1.21.1: background player. A looping <audio> restarts with a short gap on iPhone (it seeks
@@ -434,6 +498,9 @@ const Sleep = {
   pause(p) {
     if (!this.on || !!this.paused === p) return;
     this.paused = p;
+    const wasCut = this.interrupted;
+    this.interrupted = false; clearTimeout(this.retryT);
+    try { navigator.mediaSession.playbackState = p ? "paused" : "playing"; } catch {}
     if (p) {
       this.pausedAt = Date.now();
       // v1.20.1: everything the cut-off sentence still had waiting (its end, the backup timer,
@@ -441,7 +508,7 @@ const Sleep = {
       this.sid++; clearTimeout(this.waitT);
       this.bedPause(); try { Sound.slEl.pause(); } catch {}
       window.speechSynthesis?.cancel();
-    } else { this.unpauseClock(); this.bedResume(); this.resume(); }
+    } else { this.unpauseClock(); this.bedResume(); this.resume(wasCut); }
   },
   // v1.22: the sleep timer (and the primer) wait while paused, so a 30 min timer gives 30 min of
   // listening. Moving endAt and morseAt by the pause also keeps the fades baked into the playing
@@ -459,12 +526,14 @@ const Sleep = {
     }
     this.pausedAt = 0;
   },
-  // after ⏸ / ▶ (night screen, car or lock screen): finish the sentence that was cut off, or go on
-  resume() {
+  // after ⏸ / ▶ (night screen, car or lock screen): finish the sentence that was cut off, or go on.
+  // fromStart (v1.23): after a call or Siri, play that whole sentence again instead.
+  resume(fromStart = false) {
     clearTimeout(this.waitT);
     if (Date.now() < this.morseAt) return; // still in the primer: its own timer starts the Morse
     const sid = this.sid, el = Sound.slEl, c = this.clip, item = this.cur;
     if (item && c && el.dataset.url === c.url && !el.ended && el.currentTime > 0 && el.currentTime < c.total) {
+      if (fromStart) { try { el.currentTime = 0; } catch {} }
       let done = false;
       const after = () => { if (done || sid !== this.sid) return; done = true; clearTimeout(this.waitT); this.afterMorse(item); };
       el.onended = after;
@@ -475,8 +544,8 @@ const Sleep = {
 
   stop(timerEnded) {
     if (!this.on) return;
-    this.on = false; this.sid++;
-    [this.endTimer, this.primerTimer, this.waitT, this.bedT].forEach(clearTimeout); clearInterval(this.minuteTimer);
+    this.on = false; this.sid++; this.interrupted = false;
+    [this.endTimer, this.primerTimer, this.waitT, this.bedT, this.retryT].forEach(clearTimeout); clearInterval(this.minuteTimer);
     for (const el of [Sound.bgEl, Sound.bg2El, Sound.slEl]) { try { el.onended = null; el.pause(); } catch {} }
     window.speechSynthesis?.cancel();
     this.remote(false);
@@ -577,7 +646,7 @@ const Sleep = {
     $("#nLeft").textContent = Sleep.endAt ? `🌙 ${fmt(Sleep.endAt - Date.now())} left` : "🌙 no timer";
     const primer = Date.now() < Sleep.morseAt;
     night.classList.toggle("primer", primer);
-    $("#nPhase").textContent = Sleep.paused ? "⏸ Paused" : primer ? `🫁 Breathe and relax · Morse starts in ${fmt(Sleep.morseAt - Date.now())}` : `${Sleep.o?.bike ? "🚲" : "📡"} ${Sleep.wpmNow()[0]} WPM · ${Sleep.cur?.rep ? `🔁 ${Sleep.cur.rep}/${Sleep.o.bikeRep} · round ${Math.ceil(Sleep.count / Sleep.o.bikeRep)}` : `sentence ${Sleep.count}`}`;
+    $("#nPhase").textContent = Sleep.interrupted ? "📞 Paused for a call or Siri · carries on by itself" : Sleep.paused ? "⏸ Paused" : primer ? `🫁 Breathe and relax · Morse starts in ${fmt(Sleep.morseAt - Date.now())}` : `${Sleep.o?.bike ? "🚲" : "📡"} ${Sleep.wpmNow()[0]} WPM · ${Sleep.cur?.rep ? `🔁 ${Sleep.cur.rep}/${Sleep.o.bikeRep} · round ${Math.ceil(Sleep.count / Sleep.o.bikeRep)}` : `sentence ${Sleep.count}`}`;
   };
   // the Morse text, checked every frame and redrawn only when the letter changes
   const renderText = () => {
@@ -618,6 +687,7 @@ const Sleep = {
     toast(timerEnded ? `😴 Sleep timer done. ${mins} min of dreamy Morse. 73!` : `🌙 Session ended after ${mins} min`, 3500);
     checkBadges(); renderHeader(); flushCelebrations();
   };
+  Sleep.onBack = () => toast("▶ Back to the same sentence", 1800);
   Sleep.onPause = () => { $("#nPause").textContent = Sleep.paused ? "▶" : "⏸"; render(); };
   $("#nRepeat").addEventListener("click", (e) => {
     e.stopPropagation(); buzz();

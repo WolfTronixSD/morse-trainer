@@ -417,3 +417,16 @@ button.streak { background: none; border: 0; color: inherit; font: inherit; font
 /* straight key: your fist */
 .key-fist { text-align: center; color: var(--muted); font-size: .9rem; min-height: 1.4em; margin: 4px 0 8px; }
 .key-fist b { color: var(--text, inherit); }
+
+/* v1.23: warm-up, mix-ups, words, my station */
+.big.warm { margin: 12px 0 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.big.warm small { font-size: .75rem; font-weight: 600; opacity: .75; }
+.big.warm.done { background: rgba(0,0,0,.28); color: var(--text, #fff); box-shadow: none; border: 1px solid var(--line); }
+#mixList { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+#mixList button b { font-size: 1.3rem; }
+#mixList button small { color: var(--muted); }
+.keypad.words { grid-template-columns: repeat(2, 1fr); }
+.keypad.words button { height: 58px; font-size: 1.35rem; letter-spacing: .04em; }
+.station { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; }
+.station .lbl { margin: 0; }
+.station input { text-transform: uppercase; }

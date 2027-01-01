@@ -9,16 +9,17 @@ const KEY = "ditdahdojo-v1";
 const DEFAULTS = {
   set: { wpm: 20, fw: 20, tone: 600, vol: 100, sfx: true, speak: false, vvv: true, haptic: true, theme: "neon", viz: "scope", vizColor: "", vizFlash: false, flashCap: true, vizMute: false, goal: 0, autoStep: true, daily: 10 },
   copy: { mode: "groups", chars: "letters", koch: 2, size: 5, count: 10, custom: "CQ CQ DE DL1ABC K", how: "write" },
-  games: { rxSet: "letters", spSet: "calls", band: {} },
+  games: { rxSet: "letters", spSet: "calls", band: {}, wordWpm: 25, wordLesson: 1 },
+  me: { call: "", name: "", qth: "" }, // v1.23 My station
   xp: 0, streak: 0, lastDay: "",
-  stats: { sessions: 0, chars: 0, perfect: 0, qsos: 0, qsoPerfect: 0, sends: 0, history: [], rxBest: 0, spBest: 0, maxWpm: 0, chr: {}, speedLog: [], goalHits: 0 },
+  stats: { sessions: 0, chars: 0, perfect: 0, qsos: 0, qsoPerfect: 0, sends: 0, history: [], rxBest: 0, spBest: 0, maxWpm: 0, chr: {}, speedLog: [], goalHits: 0, mix: {}, words: {} },
   badges: {},
   ui: {}, // last tab, QSO type, game, key type, chart page and mic settings
 };
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { S = {}; }
-S = { ...DEFAULTS, ...S, set: { ...DEFAULTS.set, ...S.set }, copy: { ...DEFAULTS.copy, ...S.copy }, games: { ...DEFAULTS.games, ...S.games }, stats: { ...DEFAULTS.stats, ...S.stats }, badges: { ...S.badges }, ui: { ...S.ui } };
-S.stats.chr = { ...S.stats.chr };
+S = { ...DEFAULTS, ...S, set: { ...DEFAULTS.set, ...S.set }, copy: { ...DEFAULTS.copy, ...S.copy }, games: { ...DEFAULTS.games, ...S.games }, stats: { ...DEFAULTS.stats, ...S.stats }, me: { ...DEFAULTS.me, ...S.me }, badges: { ...S.badges }, ui: { ...S.ui } };
+S.stats.chr = { ...S.stats.chr }; S.stats.mix = { ...S.stats.mix }; S.stats.words = { ...S.stats.words };
 S.games.band = { ...S.games.band };
 // v1.22: band noise lives in one place, the 📡 Band row (Copy, QSO and Call Sprint). The old
 // Settings QRN slider becomes 🌫️ Noise and the old gentle QSB box becomes the band's QSB.
@@ -198,6 +199,8 @@ const BADGES = [
   { id: "streak3", i: "🔥", n: "On Fire", d: "3 day streak", ok: () => S.streak >= 3 },
   { id: "streak7", i: "🌋", n: "Volcano", d: "7 day streak", ok: () => S.streak >= 7 },
   { id: "owl", i: "🦉", n: "Night Owl", d: "Practice after midnight", ok: () => { const h = new Date().getHours(); return h >= 0 && h < 4 && S.stats.sessions > 0; } },
+  { id: "warm7", i: "☀️", n: "Early Bird", d: "7 daily warm-ups", ok: () => (S.stats.warmups || 0) >= 7 },
+  { id: "words", i: "🗣️", n: "Word Wolf", d: "Open all 10 word lessons", ok: () => (S.games.wordLesson || 1) >= 10 },
   { id: "goal", i: "🎯", n: "Goal Getter", d: "Reach your speed goal", ok: () => S.stats.goalHits >= 1 },
   { id: "koch", i: "🎓", n: "Koch Graduate", d: "Learn every Koch character", ok: () => S.copy.koch >= KOCH.length },
   { id: "lvl5", i: "⭐", n: "Rising Star", d: "Reach level 5", ok: () => levelOf(S.xp) >= 5 },
@@ -319,9 +322,73 @@ function noteChar(c, ok) {
   const r = S.stats.chr[c] || [0, 0];
   const a = Math.max(0.15, 1 / (r[0] + 1)); // the first few tries count fully, then a running average
   S.stats.chr[c] = [Math.min(999, r[0] + 1), Math.round((r[1] + ((ok ? 0 : 1) - r[1]) * a) * 1000) / 1000];
+  if (ok) fadeMix(c);
 }
 function noteAlign(ops) {
-  for (const [k, a] of ops) { if (k === "ok") noteChar(a, true); else if (k === "sub" || k === "miss") noteChar(a, false); }
+  for (const [k, a, b] of ops) {
+    if (k === "ok") noteChar(a, true);
+    else if (k === "sub" || k === "miss") noteChar(a, false);
+    if (k === "sub") noteMix(a, b);
+  }
+}
+
+/* ---------- mix-ups (v1.23) ---------- */
+// Not only which characters you miss, but what you hear instead: S.stats.mix.B6 counts B taken
+// for 6. Each time you get B right, its mix-ups wear down a little, so a pair you've sorted out
+// drops off the list by itself.
+function noteMix(want, got) {
+  if (!want || !got || want === got || want.length > 1 || got.length > 1 || !CODE[want] || !CODE[got]) return;
+  const m = S.stats.mix, k = want + got;
+  m[k] = Math.min(99, Math.round(((m[k] || 0) + 1) * 100) / 100);
+}
+function fadeMix(c) {
+  const m = S.stats.mix;
+  for (const k in m) if (k[0] === c) { m[k] = Math.round((m[k] - 0.25) * 100) / 100; if (m[k] <= 0.01) delete m[k]; }
+}
+// pairs either way round, worst first: [{ a, b, n, txt }], where txt says which way it mostly goes
+function mixPairs(n = 6) {
+  const m = S.stats.mix, seen = {};
+  for (const k in m) {
+    const key = [k[0], k[1]].sort().join("");
+    const p = (seen[key] = seen[key] || { a: k[0], b: k[1], n: 0, top: 0 });
+    p.n += m[k];
+    if (m[k] > p.top) { p.top = m[k]; p.a = k[0]; p.b = k[1]; }
+  }
+  return Object.values(seen).filter((p) => p.n >= 2).sort((x, y) => y.n - x.n).slice(0, n)
+    .map((p) => ({ ...p, n: Math.round(p.n), txt: `${p.a} heard as ${p.b}` }));
+}
+// groups made of one pair each, so the two sounds come side by side: B66B6 V4V44
+function mixText(size, count) {
+  const pairs = mixPairs(4);
+  if (!pairs.length) return "";
+  const pool = pairs.map((p) => [p, p.n]), out = [];
+  for (let g = 0; g < count; g++) {
+    const p = weakPick(pool), two = [p.a, p.b];
+    const w = Array.from({ length: Math.max(2, size) }, () => pick(two));
+    if (w.every((c) => c === w[0])) w[rnd(w.length)] = two.find((c) => c !== w[0]); // both in every group
+    out.push(w.join(""));
+  }
+  return out.join(" ");
+}
+const pairBtn = (p) => `<button data-pair="${escapeHtml(p.a + " " + p.b)}" aria-label="${escapeHtml(p.txt)}, ${p.n} times"><b>${escapeHtml(p.a)} · ${escapeHtml(p.b)}</b><small>${escapeHtml(p.txt)} · ${p.n}×</small></button>`;
+function renderMix() {
+  const ps = mixPairs();
+  $("#mixList").innerHTML = ps.length ? ps.map(pairBtn).join("")
+    : `<p class="hint">No mix-ups yet. When you type one character for another in Copy, Reflex or Call Sprint, the pair shows up here.</p>`;
+  $("#mixDrill").classList.toggle("hidden", !ps.length);
+}
+// tap a pair: hear the two side by side, twice
+$("#mixList").addEventListener("click", (e) => { const b = e.target.closest("[data-pair]"); if (b) Sound.play(`${b.dataset.pair}  ${b.dataset.pair}`); });
+
+/* ---------- my station (v1.23) ---------- */
+// Your callsign, name and QTH, typed once. Your call turns up in Copy (Callsigns), Call Sprint
+// and the key, and every QSO is a station calling you.
+const cleanCall = (t) => String(t || "").toUpperCase().replace(/[^A-Z0-9/]/g, "").slice(0, 12);
+const cleanWords = (t, n) => String(t || "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim().slice(0, n).trim();
+function myStation() {
+  const call = cleanCall(S.me.call);
+  if (!/[A-Z]/.test(call) || !/\d/.test(call) || call.length < 3) return null;
+  return { call, name: cleanWords(S.me.name, 12), qth: cleanWords(S.me.qth, 20) };
 }
 // weakest first: seen at least 3 times and missed at least 1 in 8 lately
 const weakList = (n = 8) => Object.entries(S.stats.chr).filter(([, [k, r]]) => k >= 3 && r >= 0.125).sort((a, b) => b[1][1] - a[1][1]).slice(0, n);

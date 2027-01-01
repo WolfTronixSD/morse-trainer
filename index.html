@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=1.22.0">
+<link rel="stylesheet" href="style.css?v=1.23.0">
 </head>
 <body data-theme="neon">
 <canvas id="confetti"></canvas>
@@ -42,6 +42,7 @@
 <main>
   <!-- ===== COPY ===== -->
   <section class="tab active" id="tab-copy">
+    <button class="big warm" id="warmGo">☀️ Two-minute warm-up</button>
     <div class="card">
       <div class="seg" id="copyMode">
         <button data-v="groups" class="on">Groups</button>
@@ -58,6 +59,7 @@
           <button data-v="punct">+ Punctuation</button>
           <button data-v="koch">Koch</button>
           <button data-v="weak">🎯 My weak ones</button>
+          <button data-v="mix">🔀 My mix-ups</button>
         </div>
         <p class="hint hidden" id="weakInfo"></p>
         <div id="kochRow" class="row hidden">
@@ -83,6 +85,8 @@
         <p><b>Groups</b>: random letters (5 per group, change it with the slider) in blocks, the classic drill. <b>Words</b>: common words and ham words. <b>Callsigns</b>: random calls like a pileup. <b>My text</b>: plays whatever you type.</p>
         <p><b>How to drill</b>: tap ▶, write what you hear in the box (skip what you miss, don't stop), then ✅ Check. Green = right, red = wrong, grey = missed. 🐢 🐇 change the speed. VVV and BT at the start is the usual "tuning up" call, turn it off in settings.</p>
         <p><b>🧠 Head copy</b>: the next step after Koch. Each word, call or group plays on its own; don't write, just listen and decode it in your head, then say whether you got it. 🔁 Again plays it once more. It's how operators follow a real QSO.</p>
+        <p><b>☀️ Two-minute warm-up</b> (top of this tab): one tap plays a short mix of your weak letters, your mix-ups, a few common words and one callsign. Write it down and check it. The first one each day adds 20 XP.</p>
+        <p><b>🔀 My mix-ups</b>: the app notes what you typed instead, like B heard as 6, and these groups put each pair side by side (B66B6) until your ears tell them apart. Me shows your pairs; tap one to hear the two together.</p>
         <p><b>🎯 My weak ones</b>: the wolf keeps track of every character you miss in Copy, Reflex and Call Sprint, and these groups bring up your weakest ones much more often. As you get them right they fade out of the drill.</p>
         <p><b>📡 Band</b> (under the player, the same on QSO and Call Sprint): <b>Noise</b> is band hiss, <b>QRM</b> puts other stations' Morse a little off frequency, <b>QSB</b> makes the signal swell and sink. Each one adds 25% to the XP.</p>
         <p><b>Farnsworth</b> (tap the WPM button at the top): letters stay at full speed but with extra space between them. Lower the second speed to give your brain time while keeping the sound of each letter fast.</p>
@@ -194,6 +198,7 @@
     <div class="seg" id="gameMode">
       <button data-v="reflex" class="on">⚡ Reflex</button>
       <button data-v="sprint">🏁 Call Sprint</button>
+      <button data-v="words">🗣️ Words</button>
       <button data-v="key">🔑 Key</button>
     </div>
 
@@ -255,6 +260,29 @@
           <button class="big" id="spGo">🏁 Start</button>
         </div>
         <div id="spLog" class="splog"></div>
+      </div>
+    </div>
+
+    <div id="wordGame" class="hidden">
+      <div class="card hud">
+        <div><small>Word</small><b id="wdN">0/20</b></div>
+        <div><small>Right</small><b id="wdRight">0</b></div>
+        <div><small>WPM</small><b id="wdWpm">25</b></div>
+        <div><small>Known</small><b id="wdKnown">0/100</b></div>
+      </div>
+      <div class="card">
+        <div class="scope-wrap small"><canvas class="scope" id="wdScope"></canvas><div class="led" id="wdLed"></div></div>
+        <div class="rx-msg" id="wdMsg">The 100 most common ham words, at speed. Hear each one as a single sound, not letter by letter, and tap it.</div>
+        <div class="pills" id="wdSpeed" role="group" aria-label="Word speed">
+          <button data-v="20">20 WPM</button><button data-v="25">25</button><button data-v="30">30</button><button data-v="35">35</button>
+        </div>
+        <div class="row"><label class="lbl">Lesson <b id="wdLesson">1</b> of 10 · 18 of 20 right opens the next</label><input type="range" id="wdLessonPick" min="1" max="10" value="1"><div class="koch-chars" id="wdLessonWords"></div></div>
+        <button class="big" id="wdStart">🗣️ Start</button>
+        <div class="keypad words" id="wdPad"></div>
+        <p class="hint" id="wdMeaning" aria-live="polite"></p>
+        <details class="help"><summary>❓ How it works</summary>
+          <p>Fast operators don't spell out TNX or 73, they hear a word as one sound, the way you hear a spoken word. Each round plays 20 words from your lessons at the speed you pick (letters and spacing both, no Farnsworth). Tap the word you heard among four. A miss plays it again. Each lesson adds ten words, most useful first: CQ DE K R TU 73 UR RST 5NN NAME to start. Before you start, tap a word to hear it.</p>
+        </details>
       </div>
     </div>
 
@@ -465,6 +493,22 @@
       <h3>🏆 Badges</h3>
       <div class="badges" id="badges"></div>
     </div>
+    <div class="card" id="mixCard">
+      <h3>🔀 Mix-ups</h3>
+      <p class="hint">What you heard instead. Tap a pair to hear the two side by side.</p>
+      <div class="weak-list" id="mixList"></div>
+      <button class="ghost" id="mixDrill">🔀 Drill them in Copy</button>
+    </div>
+    <div class="card" id="stationCard">
+      <h3>📻 My station</h3>
+      <div class="station">
+        <label class="lbl" for="me_call">Callsign</label><input id="me_call" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="W6ABC" maxlength="12">
+        <label class="lbl" for="me_name">Name</label><input id="me_name" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="WOLF" maxlength="12">
+        <label class="lbl" for="me_qth">QTH</label><input id="me_qth" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="SAN DIEGO" maxlength="20">
+      </div>
+      <p class="hint" id="stationSum"></p>
+      <button class="ghost" id="stationHear">🔊 Hear my call</button>
+    </div>
     <div class="card">
       <h3>⚙️ Settings</h3>
       <div id="settingsHere"></div>
@@ -483,7 +527,7 @@
     <button class="big" id="shareApp2">📤 Share Dit Dah Dojo with a friend</button>
     <button class="ghost danger" id="resetAll">🗑️ Reset progress</button>
     </div>
-    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.22.0 · 73 de Dit Dah Dojo</p>
+    <p class="foot"><a href="https://wolftronixsd.github.io/hobby-hub/">← Wolfie's Hobby Hub</a> · v1.23.0 · 73 de Dit Dah Dojo</p>
   </section>
 </main>
 
@@ -556,16 +600,16 @@
   <button data-tab="me"><i>🏆</i>Me</button>
 </nav>
 
-<script src="morse.js?v=1.22.0"></script>
-<script src="dsp.js?v=1.22.0"></script>
-<script src="decoder.js?v=1.22.0"></script>
-<script src="lingo.js?v=1.22.0"></script>
-<script src="app.js?v=1.22.0"></script>
-<script src="copy.js?v=1.22.0"></script>
-<script src="qso.js?v=1.22.0"></script>
-<script src="games.js?v=1.22.0"></script>
-<script src="me.js?v=1.22.0"></script>
-<script src="viz.js?v=1.22.0"></script>
-<script src="sleep.js?v=1.22.0"></script>
+<script src="morse.js?v=1.23.0"></script>
+<script src="dsp.js?v=1.23.0"></script>
+<script src="decoder.js?v=1.23.0"></script>
+<script src="lingo.js?v=1.23.0"></script>
+<script src="app.js?v=1.23.0"></script>
+<script src="copy.js?v=1.23.0"></script>
+<script src="qso.js?v=1.23.0"></script>
+<script src="games.js?v=1.23.0"></script>
+<script src="me.js?v=1.23.0"></script>
+<script src="viz.js?v=1.23.0"></script>
+<script src="sleep.js?v=1.23.0"></script>
 </body>
 </html>

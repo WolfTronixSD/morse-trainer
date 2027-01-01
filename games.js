@@ -44,7 +44,7 @@ $("#rxPad").addEventListener("click", (e) => {
   if (RX.locked) return;
   RX.locked = true;
   const ms = performance.now() - RX.t;
-  noteChar(RX.cur, b.dataset.c === RX.cur);
+  noteChar(RX.cur, b.dataset.c === RX.cur); noteMix(RX.cur, b.dataset.c);
   if (b.dataset.c === RX.cur) {
     RX.streak++; RX.n++;
     const bonus = ms < 1200 ? 2 : 1;
@@ -83,12 +83,12 @@ function rxSetUi() { $$("#rxSet button").forEach((b) => b.classList.toggle("on",
 seg("#rxSet", (v) => { RX.set = S.games.rxSet = v; save(); rxSetUi(); rxPad(); if (RX.on) rxStop("Set changed. Tap Start!"); });
 
 /* ---------- GAMES: Call Sprint ---------- */
-const SP = { on: false, n: 0, pts: 0, wpm: 20, call: "", repeated: false, total: 25 };
+const SP = { on: false, n: 0, pts: 0, wpm: 20, call: "", repeated: false, total: 25, meAt: [] };
 function spHud() { $("#spN").textContent = `${SP.n}/${SP.total}`; $("#spPts").textContent = SP.pts; $("#spWpm").textContent = SP.wpm; $("#spBest").textContent = S.stats.spBest; }
 // Callsigns, or random 3 to 5 character groups from A–Z, 0–9 or both mixed
 function spTarget() {
   const set = S.games.spSet;
-  if (set === "calls") return callsign();
+  if (set === "calls") return SP.meAt.includes(SP.n + 1) ? myStation().call : callsign(); // v1.23: twice a sprint, it's you
   const n = 3 + rnd(3), pool = set === "weak" ? weakPool() : null;
   let t = ""; for (let i = 0; i < n; i++) t += pool ? weakPick(pool) : pick(SETS[set]);
   return t;
@@ -138,7 +138,7 @@ function spSubmit() {
 $("#spGo").addEventListener("click", () => {
   if (SP.on) return spSubmit();
   Sound.prime();
-  Object.assign(SP, { on: true, n: 0, pts: 0, wpm: S.set.wpm });
+  Object.assign(SP, { on: true, n: 0, pts: 0, wpm: S.set.wpm, meAt: myStation() ? [3 + rnd(10), 14 + rnd(11)] : [] });
   $("#spLog").innerHTML = ""; $("#spGo").textContent = "✅ Submit"; $("#spMsg").textContent = "Go go go! Type the call and hit Submit.";
   spNext();
 });
@@ -151,12 +151,109 @@ seg("#spSet", (v) => {
 seg("#gameMode", (v) => {
   $$("#gameMode button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
   $("#reflexGame").classList.toggle("hidden", v !== "reflex"); $("#sprintGame").classList.toggle("hidden", v !== "sprint");
-  $("#keyGame").classList.toggle("hidden", v !== "key"); $("#gamesHelp").classList.toggle("hidden", v === "key");
+  $("#keyGame").classList.toggle("hidden", v !== "key"); $("#gamesHelp").classList.toggle("hidden", v === "key" || v === "words");
+  $("#wordGame").classList.toggle("hidden", v !== "words");
   rxStop();
   if (SP.on) spStop();
+  if (WD.on) wdStop();
   Sound.stop();
   if (v !== "key") keyReset();
 });
+
+/* ---------- GAMES: Common words at speed (v1.23) ---------- */
+// The 100 words heard most on the air (TOP_WORDS in lingo.js), ten lessons of ten. Each word
+// plays at speed as one sound; tap it among four. 18 of 20 right opens the next lesson.
+const WD = { on: false, n: 0, right: 0, total: 20, cur: "", locked: true, round: 0, t: 0 };
+const wdLesson = () => Math.max(1, Math.min(10, S.games.wordLesson | 0 || 1));
+const wdPool = () => TOP_WORDS.slice(0, wdLesson() * 10);
+const wdKnown = () => TOP_WORDS.filter((w) => { const r = S.stats.words[w]; return r && r[0] >= 3 && r[1] < 0.2; }).length;
+function noteWord(w, ok) { // same running miss rate as the weak letters
+  const r = S.stats.words[w] || [0, 0], a = Math.max(0.2, 1 / (r[0] + 1));
+  S.stats.words[w] = [Math.min(999, r[0] + 1), Math.round((r[1] + ((ok ? 0 : 1) - r[1]) * a) * 1000) / 1000];
+}
+function wdHud() {
+  $("#wdN").textContent = `${WD.n}/${WD.total}`; $("#wdRight").textContent = WD.right;
+  $("#wdWpm").textContent = S.games.wordWpm; $("#wdKnown").textContent = `${wdKnown()}/100`;
+}
+function wdUi() {
+  const l = wdLesson();
+  $("#wdLesson").textContent = l; $("#wdLessonPick").value = l;
+  $("#wdLessonWords").textContent = TOP_WORDS.slice((l - 1) * 10, l * 10).join(" ");
+  $$("#wdSpeed button").forEach((b) => b.classList.toggle("on", +b.dataset.v === S.games.wordWpm));
+  wdHud();
+}
+function wdMsg(t, cls = "") { const m = $("#wdMsg"); m.textContent = t; m.className = "rx-msg " + cls; }
+const wdPlay = (w, opts = {}) => Sound.play(w, { wpm: S.games.wordWpm, fw: S.games.wordWpm, onTone: (on) => $("#wdLed").classList.toggle("on", on), ...opts });
+// the word you hear, weighted toward this lesson's new words and the ones you miss
+function wdPick() {
+  const pool = wdPool(), fresh = pool.slice(-10);
+  const wt = pool.map((w) => { const r = S.stats.words[w]; return [w, (fresh.includes(w) ? 2 : 1) + (r ? r[1] * 4 : 1)]; });
+  let w; do w = weakPick(wt); while (w === WD.cur && pool.length > 1);
+  return w;
+}
+// three other choices, words that look alike first (same length, then same first letter)
+function wdChoices(w) {
+  const others = shuffle(wdPool().filter((x) => x !== w));
+  const like = (x) => (x.length === w.length ? 2 : 0) + (x[0] === w[0] ? 1 : 0) + Math.random() * 1.5;
+  return shuffle([w, ...others.sort((x, y) => like(y) - like(x)).slice(0, 3)]);
+}
+function wdNext() {
+  if (!WD.on) return;
+  if (WD.n >= WD.total) return wdEnd();
+  WD.cur = wdPick(); WD.n++; WD.locked = false; WD.t = performance.now();
+  $("#wdPad").innerHTML = wdChoices(WD.cur).map((x) => `<button data-w="${escapeHtml(x)}">${escapeHtml(x)}</button>`).join("");
+  $("#wdMeaning").textContent = "";
+  wdMsg("👂 Listen for the whole word…"); wdHud();
+  wdPlay(WD.cur);
+}
+function wdStart() {
+  Sound.prime();
+  Object.assign(WD, { on: true, n: 0, right: 0, cur: "", round: WD.round + 1 });
+  $("#wdStart").textContent = "⏹ Stop"; wdNext();
+}
+function wdStop(msg) {
+  WD.on = false; WD.locked = true; Sound.stop();
+  $("#wdStart").textContent = "🗣️ Start";
+  if (msg) wdMsg(msg);
+}
+function wdEnd() {
+  const pct = Math.round((WD.right / WD.total) * 100), xp = Math.round(WD.right * (S.games.wordWpm / 5));
+  S.stats.wordRounds = (S.stats.wordRounds || 0) + 1;
+  let msg = `🏁 ${WD.right}/${WD.total} right. +${xp} XP`;
+  if (pct >= 90 && wdLesson() < 10) {
+    S.games.wordLesson = wdLesson() + 1;
+    msg += ` · 🎓 Lesson ${S.games.wordLesson} unlocked: ${TOP_WORDS.slice((S.games.wordLesson - 1) * 10, S.games.wordLesson * 10).join(" ")}`;
+    Confetti(120, "🗣️"); fx("level");
+  } else if (pct >= 90) { msg += " · 🏆 All 100 words!"; Confetti(120, "🗣️"); }
+  else msg += ` · ${Math.ceil(WD.total * 0.9)} right opens the next lesson`;
+  wdStop(msg); wdUi();
+  addXp(xp);
+}
+$("#wdStart").addEventListener("click", () => (WD.on ? wdStop("Stopped. Tap Start for a fresh round.") : wdStart()));
+$("#wdPad").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-w]"); if (!b) return;
+  if (!WD.on) { wdPlay(b.dataset.w); return; }
+  if (WD.locked) return;
+  WD.locked = true;
+  const ok = b.dataset.w === WD.cur, w = WD.cur, round = WD.round;
+  noteWord(w, ok);
+  $("#wdMeaning").textContent = WORD_MEANING[w] ? `${w} = ${WORD_MEANING[w]}` : "";
+  if (ok) {
+    WD.right++; b.classList.add("right"); fx("good");
+    wdMsg(performance.now() - WD.t < 1500 ? pick(["⚡ Heard it as a word!", "🚀 Instant!", "😎 Like a pro"]) : pick(["✅ Yep!", "👍 Got it", "🎯 Right"]), "good");
+    setTimeout(() => WD.round === round && wdNext(), 700);
+  } else {
+    b.classList.add("wrong"); fx("bad");
+    const rb = $(`#wdPad [data-w="${CSS.escape(w)}"]`); rb && rb.classList.add("hint");
+    wdMsg(`❌ That was ${w}. Hear it again…`, "bad");
+    let gone = false;
+    const go = () => { if (!gone) { gone = true; setTimeout(() => WD.on && WD.round === round && WD.cur === w && wdNext(), 600); } };
+    setTimeout(() => { if (WD.on && WD.round === round) wdPlay(w, { onEnd: go, onCancel: go }); }, 700);
+  }
+  wdHud(); save();
+});
+seg("#wdSpeed", (v) => { S.games.wordWpm = +v; save(); wdUi(); if (WD.on) wdStop("Speed changed. Tap Start!"); });
+$("#wdLessonPick").addEventListener("input", (e) => { S.games.wordLesson = +e.target.value; save(); wdUi(); if (WD.on) wdStop("Lesson changed. Tap Start!"); });
 
 /* ---------- KEY tab ---------- */
 const K = { type: "straight", elems: "", text: "", ditMs: 60, gapT: null, wordT: null, target: "", lastDown: 0, lastUp: 0, fist: { dit: [], dah: [], egap: [], cgap: [] } };
@@ -167,7 +264,8 @@ function keyRender() {
   $("#keyWpm").textContent = `Your speed: ~${Math.round(1200 / K.ditMs)} WPM`;
 }
 function keyNewTarget() {
-  K.target = Math.random() < 0.3 ? callsign() : pick(WORDS.filter((w) => w.length <= 5));
+  const me = myStation();
+  K.target = Math.random() < 0.3 ? (me && Math.random() < 0.5 ? me.call : callsign()) : pick(WORDS.filter((w) => w.length <= 5));
   $("#keyTarget").textContent = K.target; K.text = ""; keyRender();
 }
 function keyCloseChar() {
