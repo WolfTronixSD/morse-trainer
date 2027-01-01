@@ -76,3 +76,29 @@ const SAMPLE_QSOS = [
     ["<BK> TU 73 EE", "Done! EE = dit dit, see ya."],
   ] },
 ];
+
+// v1.23 Common words at speed: the 100 words and abbreviations heard most on the air, in ten
+// lessons of ten, most useful first. Learned as whole sounds at speed, like the Koch letters.
+const TOP_WORDS = [
+  "CQ", "DE", "K", "R", "TU", "73", "UR", "RST", "5NN", "NAME",
+  "QTH", "ES", "FB", "OM", "TNX", "PSE", "AGN", "HR", "HW", "BK",
+  "GM", "GA", "GE", "GN", "OP", "CUL", "GL", "DX", "WX", "RIG",
+  "ANT", "PWR", "QSL", "QRZ", "QSO", "QRM", "QSB", "QRN", "QRP", "QSY",
+  "THE", "AND", "IS", "IN", "MY", "TO", "IT", "ON", "SO", "NO",
+  "CPY", "FER", "SRI", "HI", "VY", "GUD", "HPE", "RPT", "SIG", "TEST",
+  "599", "88", "YL", "XYL", "DR", "ABT", "WID", "NR", "CFM", "TKS",
+  "OK", "ALL", "BUT", "NOT", "YES", "WE", "ME", "AT", "UP", "OUT",
+  "GOOD", "VERY", "NICE", "HOPE", "HERE", "WILL", "HAVE", "WITH", "THIS", "JUST",
+  "CONDX", "QRS", "QRQ", "QRL", "WKD", "BCNU", "BURO", "ANTENNA", "RADIO", "TEMP",
+];
+const WORD_MEANING = {
+  CQ: "calling anyone", DE: "from, this is", K: "over", R: "roger, got it", TU: "thank you", 73: "best regards", UR: "your, you're",
+  RST: "signal report", "5NN": "599, the contest report", QTH: "my location", ES: "and", FB: "fine business, great", OM: "old man, fellow ham",
+  TNX: "thanks", PSE: "please", AGN: "again", HR: "here", HW: "how (copy?)", BK: "back to you", GM: "good morning", GA: "good afternoon",
+  GE: "good evening", GN: "good night", OP: "operator", CUL: "see you later", GL: "good luck", DX: "far away station", WX: "weather",
+  RIG: "radio", ANT: "antenna", PWR: "power", QSL: "I confirm, got it", QRZ: "who is calling me?", QSO: "a contact", QRM: "interference",
+  QSB: "fading", QRN: "static, noise", QRP: "low power", QSY: "change frequency", CPY: "copy", FER: "for", SRI: "sorry", HI: "laughter",
+  VY: "very", GUD: "good", HPE: "hope", RPT: "report, repeat", SIG: "signal", TEST: "contest", 599: "perfect signal report", 88: "love and kisses",
+  YL: "young lady", XYL: "wife", DR: "dear", ABT: "about", WID: "with", NR: "number", CFM: "confirm", TKS: "thanks", CONDX: "band conditions",
+  QRS: "send slower", QRQ: "send faster", QRL: "is this frequency busy?", WKD: "worked", BCNU: "be seeing you", BURO: "QSL card bureau", TEMP: "temperature",
+};

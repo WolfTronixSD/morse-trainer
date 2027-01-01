@@ -419,9 +419,12 @@ const WXS = ["SUNNY", "RAINY", "CLOUDY", "FOGGY", "WINDY", "SNOWING", "HOT", "CL
 const PWRS = ["5", "10", "50", "100", "500"];
 const JOKES_QSO = ["CAT STEPPED ON KEY", "XYL SAYS DINNER", "COFFEE IS COLD", "NEW KEY TODAY", "DOG SAYS HI", "ANT IS MY CLOTHESLINE"];
 
-function makeQso(kind = "rag") {
-  const a = { call: callsign(), name: pick(NAMES), qth: pick(QTHS), rig: pick(RIGS), ant: pick(ANTS), pwr: pick(PWRS), wx: pick(WXS), temp: String(5 + rnd(30)) };
-  const b = { call: callsign(), name: pick(NAMES.filter((n) => n !== a.name)), qth: pick(QTHS.filter((q) => q !== a.qth)), rig: pick(RIGS), ant: pick(ANTS), pwr: pick(PWRS), wx: pick(WXS), temp: String(5 + rnd(30)) };
+// me (v1.23 My station): { call, name, qth } makes you the station that answers, b
+function makeQso(kind = "rag", me = null) {
+  const b = { call: callsign(), name: pick(NAMES), qth: pick(QTHS), rig: pick(RIGS), ant: pick(ANTS), pwr: pick(PWRS), wx: pick(WXS), temp: String(5 + rnd(30)) };
+  if (me) { b.call = me.call; if (me.name) b.name = me.name; if (me.qth) b.qth = me.qth; }
+  const a = { call: callsign(), name: pick(NAMES.filter((n) => n !== b.name)), qth: pick(QTHS.filter((q) => q !== b.qth)), rig: pick(RIGS), ant: pick(ANTS), pwr: pick(PWRS), wx: pick(WXS), temp: String(5 + rnd(30)) };
+  while (a.call === b.call) a.call = callsign();
   const rstA = pick(["599", "579", "559", "449", "589", "569"]), rstB = pick(["599", "579", "559", "449", "589", "569"]);
   const lines = [];
   const L = (who, text) => lines.push({ who: who.call, text });

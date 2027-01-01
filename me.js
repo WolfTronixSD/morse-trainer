@@ -53,7 +53,7 @@ function renderMe() {
   $("#stats").innerHTML = [["⭐", S.xp, "Total XP"], ["🔥", S.streak, "Day streak"], ["📅", S.set.daily ? `${todayMin()}/${S.set.daily}` : todayMin(), "Minutes today"], ["🎧", st.sessions, "Copies"], ["🔤", st.chars, "Chars copied"], ["🎯", avg + "%", "Avg accuracy"],
     ["🚀", st.maxWpm || "—", "Top WPM 90%+"], ["📻", st.qsos, "QSO quizzes"], ["🎙️", st.turns || 0, "QSOs you ran"], ["🧠", st.heads || 0, "Head copies"], ["⚡", st.rxBest, "Reflex streak"], ["🏁", st.spBest, "Sprint record"]]
     .map(([i, v, n]) => `<div><b>${i} ${v}</b><small>${n}</small></div>`).join("");
-  renderWeak(); renderGoal(); renderBackup();
+  renderWeak(); renderMix(); renderGoal(); renderBackup(); stationUi();
   $("#badges").innerHTML = BADGES.map((b) => `<div class="badge ${S.badges[b.id] ? "" : "locked"}"><i>${b.i}</i><b>${b.n}</b><small>${b.d}</small></div>`).join("");
   $("#joke").textContent = "😄 " + pick(JOKES);
   // accuracy bars
@@ -110,6 +110,23 @@ function backupRestore(text) {
 $("#backupSave").addEventListener("click", () => { fx("tick"); backupSave(); });
 $("#backupLoad").addEventListener("click", () => { $("#backupFile").value = ""; $("#backupFile").click(); });
 $("#backupFile").addEventListener("change", async (e) => { const f = e.target.files && e.target.files[0]; if (f) backupRestore(await f.text()); });
+$("#mixDrill").addEventListener("click", () => {
+  Object.assign(S.copy, { mode: "groups", chars: "mix" }); save(); syncCopyUi(); newCopyText();
+  $('.tabs button[data-tab="copy"]').click();
+});
+/* ---------- my station (v1.23) ---------- */
+function stationUi() {
+  for (const k of ["call", "name", "qth"]) { const el = $("#me_" + k); if (document.activeElement !== el) el.value = S.me[k] || ""; }
+  const me = myStation();
+  $("#stationSum").textContent = me ? `📻 You're ${me.call}${me.name ? `, ${me.name}` : ""}${me.qth ? ` in ${me.qth}` : ""}. Your call turns up in Copy (Callsigns), Call Sprint and the key, and QSOs call you.`
+    : S.me.call ? "🤔 That doesn't look like a callsign yet (letters and a number, like W6ABC)." : "Add your callsign and the app starts calling you.";
+}
+for (const k of ["call", "name", "qth"]) {
+  const el = $("#me_" + k);
+  el.addEventListener("input", () => { S.me[k] = k === "call" ? cleanCall(el.value) : cleanWords(el.value, k === "name" ? 12 : 20); save(); stationUi(); });
+  el.addEventListener("change", () => { el.value = S.me[k]; newQso(); if (S.copy.mode === "calls") newCopyText(); keyNewTarget(); });
+}
+$("#stationHear").addEventListener("click", () => { const me = myStation(); if (me) Sound.play(`${me.call} ${me.call}`); else toast("📻 Type your callsign first"); });
 $("#weakDrill").addEventListener("click", () => {
   Object.assign(S.copy, { mode: "groups", chars: "weak" }); save(); syncCopyUi(); newCopyText();
   $('.tabs button[data-tab="copy"]').click();
@@ -118,7 +135,7 @@ $("#settingsHere").innerHTML = `<button class="big" id="openSettings">🎛️ Sp
 $("#openSettings").addEventListener("click", () => openSheet());
 $("#resetAll").addEventListener("click", () => {
   if (!confirm("Reset all XP, stats and badges? Your settings stay.")) return;
-  const keep = { set: S.set, sleep: S.sleep, ui: S.ui, games: S.games }; // game sets and band toggles are settings too
+  const keep = { set: S.set, sleep: S.sleep, ui: S.ui, games: S.games, me: S.me }; // game sets, band toggles and your station are settings too
   S = { ...JSON.parse(JSON.stringify(DEFAULTS)), ...keep }; S.stats.sleepMin = 0; save(); renderHeader(); renderMe(); syncCopyUi(); toast("🧹 Fresh start. Every legend was a lid once!");
 });
 
@@ -190,9 +207,11 @@ $(".tabs").addEventListener("click", (e) => {
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
   copyPlayer.stop(); qsoPlayer.stop(); if (RX.on) rxStop("Paused. Tap Start for a fresh round.");
   if (SP.on) spStop();
+  if (WD.on) wdStop("Stopped. Tap Start for a fresh round.");
   turnStop("Stopped. Tap ▶ Start for a fresh QSO.");
   Sound.stop(); fx("tick"); if (MicDecoder.on || micBusy) micStop();
   if (b.dataset.tab === "me" && meView === "progress") renderMe();
+  if (b.dataset.tab === "copy") warmUi(); // a new day since the last look
   scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
 });
 async function shareText(text) {
@@ -229,7 +248,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 /* ---------- go ---------- */
-syncSettings(); syncCopyUi(); newCopyText(); newQso(); bandUi(); turnUi(); rxSetUi(); rxPad(); rxHud(); spSetUi(); spHud(); keyNewTarget(); renderChart("letters"); renderHeader();
+syncSettings(); syncCopyUi(); newCopyText(); newQso(); bandUi(); turnUi(); rxSetUi(); rxPad(); rxHud(); spSetUi(); spHud(); wdUi(); keyNewTarget(); renderChart("letters"); renderHeader(); warmUi(); stationUi();
 
 /* ---------- remember the last screen and choices ---------- */
 (() => {

@@ -13,7 +13,7 @@ function renderQso(out) {
   }).join("");
 }
 function newQso() {
-  qso = makeQso(qsoKind);
+  qso = makeQso(qsoKind, myStation());
   renderQso(qsoPlayer.out);
   qsoPlayer.out.classList.add("blurred");
   $("#quizCard").classList.add("hidden");
